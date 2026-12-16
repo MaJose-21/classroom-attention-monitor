@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="att-platform" content="1" />
-  <title>Cognitive Fatigue & Classroom Analytics · IoT Platform</title>
+  <title>Cognitive Fatigue &amp; Classroom Analytics · IoT Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700;900&display=swap" rel="stylesheet">
   <script>
@@ -611,7 +611,7 @@
     <section id="profLiveTab" class="app-view active">
       <div class="sim-toolbar surface">
         <strong>Classroom Simulation:</strong>
-        <button id="simFillClassBtn" type="button" class="btn btn-sim">Simulate 6 Students (incl. Ericka &amp; Sofia)</button>
+        <button id="simFillClassBtn" type="button" class="btn btn-sim">Simulate 6 Students</button>
         <button id="simFatigueWaveBtn" type="button" class="btn btn-sim">Simulate 14:00–16:00 Fatigue</button>
         <button id="simClearSeatsBtn" type="button" class="btn btn-stop">Clear Seats</button>
       </div>
@@ -743,27 +743,53 @@
       </div>
     </section>
 
-    <!-- PROF TAB: INDIVIDUAL STUDENT ANALYSIS & WEB HISTORY -->
+    <!-- PROF TAB: INDIVIDUAL STUDENT ANALYSIS (with range filter) -->
     <section id="profStudentTab" class="app-view">
       <div class="panel surface">
         <div class="panel-head">
           <h2><i data-ic="users"></i>Individual Student Analysis</h2>
-          <span>Choose a student to inspect their live metrics, simulated history, and browsing history.</span>
+          <div class="subview-bar" id="profStudentRangeBar">
+            <button type="button" class="btn subview-btn active" data-range="day">Daily</button>
+            <button type="button" class="btn subview-btn" data-range="week">Weekly</button>
+            <button type="button" class="btn subview-btn" data-range="month">Monthly</button>
+          </div>
         </div>
+
+        <div class="sim-toolbar surface" style="margin-bottom:14px;">
+          <strong>Simulate for selected student (affects all tabs):</strong>
+          <button type="button" class="btn btn-sim" onclick="simSelectedStudent('FOCUSED', 20)">Focused</button>
+          <button type="button" class="btn btn-sim" onclick="simSelectedStudent('DISTRACTED', 65)">Distracted</button>
+          <button type="button" class="btn btn-sim" onclick="simSelectedStudent('DROWSY', 85)">Drowsy</button>
+          <button type="button" class="btn btn-stop" onclick="simSelectedStudent('ABSENT', 100)">Absent</button>
+          <button type="button" class="btn" onclick="simClearStudentSims()">Clear Sims</button>
+        </div>
+
         <div class="field" style="max-width:420px;">
           <label for="profStudentFilter">Select student (full roster)</label>
           <select id="profStudentFilter"><option value="">Select a student…</option></select>
         </div>
+
         <div id="profStudentSummary"><p class="hint">Select a student to view their analysis.</p></div>
+
         <div class="grid2" id="profStudentCharts" style="display:none;">
-          <div class="panel surface"><div class="panel-head"><h2>Fatigue &amp; Attention (Simulated + Live)</h2></div><div class="chart-box"><canvas id="profStudentFatigueChart"></canvas></div></div>
-          <div class="panel surface"><div class="panel-head"><h2>Blinking &amp; Focus Duration</h2></div><div class="chart-box"><canvas id="profStudentBlinkChart"></canvas></div></div>
+          <div class="panel surface">
+            <div class="panel-head"><h2 id="profStudentFatigueTitle">Fatigue &amp; Attention</h2><span id="profStudentRangeLabel">Daily</span></div>
+            <div class="chart-box"><canvas id="profStudentFatigueChart"></canvas></div>
+          </div>
+          <div class="panel surface">
+            <div class="panel-head"><h2>Blinking &amp; Focus Duration</h2><span id="profStudentBlinkRangeLabel">Daily</span></div>
+            <div class="chart-box"><canvas id="profStudentBlinkChart"></canvas></div>
+          </div>
         </div>
+
         <div class="panel surface" style="margin-top:16px;">
-          <div class="panel-head"><h2><i data-ic="history"></i>Visited Pages &amp; Time Away History</h2><span>Simulated past sessions + current class block</span></div>
+          <div class="panel-head">
+            <h2><i data-ic="history"></i>Absent Days, Visited Pages &amp; Time Away</h2>
+            <span id="profStudentHistoryHint">Daily · Current session</span>
+          </div>
           <div class="table-scroll">
             <table>
-              <thead><tr><th>Event</th><th>Course</th><th>Started</th><th>Ended</th><th>Duration</th></tr></thead>
+              <thead><tr><th>Event</th><th>Course / Block</th><th>Date</th><th>Detail</th><th>Duration</th></tr></thead>
               <tbody id="profStudentWebHistory"><tr><td colspan="5">Select a student.</td></tr></tbody>
             </table>
           </div>
@@ -859,6 +885,10 @@
       { matricula: "A030", name: "RAFAEL ROMO RAMOS" }
     ];
     const ROSTER_BY_MAT = new Map(STUDENT_ROSTER.map(s => [s.matricula.toUpperCase(), s]));
+
+    // ==================== TIME-RANGE & PROFESSOR SIM STATE ====================
+    let profStudentRange = "day";          // "day" | "week" | "month"
+    let simStudentRecords = {};            // studentName → [{state,fatigue,blink,spanSec,hour}]
 
     const DEFAULT_CLASSES = [
       { id: "c0", day: 1, slot: "am", time: "09:00 – 11:30", name: "Integrated Circuit Processing Tchnology", room: "L506", baseFatigue: 34,
@@ -1080,6 +1110,19 @@
                       state, fatigue, blink, spanSec, absentMin });
         });
       }
+
+      // ★ Merge professor simulation events for this student (today) ★
+      const sims = simStudentRecords[studentName] || [];
+      const todayStr = new Date().toISOString().slice(0, 10);
+      sims.forEach(s => {
+        const c = classes[s.courseIdx ?? 0];
+        rows.unshift({
+          date: todayStr, courseIdx: s.courseIdx ?? 0, courseName: c.name,
+          hourBlock: c.time, state: s.state, fatigue: s.fatigue,
+          blink: s.blink, spanSec: s.spanSec,
+          absentMin: s.state === "ABSENT" ? 30 : 0
+        });
+      });
       return rows;
     }
 
@@ -1092,6 +1135,93 @@
         realAwayMin = Math.floor((blockAwayTotalMs + (openAwayEvent ? now - openAwayEvent.startAt : 0)) / 60000);
       }
       return { totalMin: simAbsentMin + realAwayMin, simMin: simAbsentMin, realMin: realAwayMin, sessions: sim.length };
+    }
+
+    // ==================== DETAILED RANGE-AWARE HISTORY ====================
+    function buildDetailedSimHistory(studentName, days = 30) {
+      const seed = [...studentName].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const rnd = (min, max, salt = 0) => {
+        const x = Math.sin(seed * (salt + 1) * 12.9898) * 43758.5453;
+        return min + (x - Math.floor(x)) * (max - min);
+      };
+      const HOURS = ["09:00", "10:00", "13:00", "14:00"];
+      const result = [];
+      let d = 0;
+      while (result.length < days && d < days * 2) {
+        const date = new Date(Date.now() - d * 86400000);
+        const dow = date.getDay();
+        d++;
+        if (dow === 0 || dow === 6) continue;
+        const blocks = [];
+        let absentBlocks = 0;
+        let totalFatigue = 0;
+        for (let b = 0; b < 4; b++) {
+          const salt = d * 4 + b;
+          const isAbsent = rnd(0, 1, salt + 200) < 0.08;
+          let fatigue, state;
+          if (isAbsent) { fatigue = 100; state = "ABSENT"; absentBlocks++; }
+          else {
+            fatigue = Math.max(10, Math.min(95, 30 + Math.round(rnd(-15, 50, salt))));
+            state = fatigue < 35 ? "FOCUSED" : fatigue < 60 ? "DISTRACTED" : fatigue < 82 ? "DROWSY" : "ABSENT";
+          }
+          blocks.push({
+            hour: HOURS[b], state, fatigue,
+            blink: Number(rnd(0.15, state === "DROWSY" ? 0.95 : 0.55, salt + 50).toFixed(2)),
+            spanSec: state === "FOCUSED" ? Math.round(rnd(300, 620, salt + 30))
+                   : state === "DISTRACTED" ? Math.round(rnd(80, 250, salt + 30))
+                   : state === "DROWSY" ? Math.round(rnd(30, 110, salt + 30)) : 0
+          });
+          totalFatigue += fatigue;
+        }
+        result.push({
+          date: date.toISOString().slice(0, 10),
+          dow, blocks, absentBlocks,
+          avgFatigue: Math.round(totalFatigue / 4),
+          absent: absentBlocks >= 2
+        });
+      }
+      return result;
+    }
+
+    function getStudentDetailedHistory(studentName) {
+      const detailed = buildDetailedSimHistory(studentName, 30);
+      const sims = simStudentRecords[studentName] || [];
+      if (sims.length) {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        let today = detailed.find(d => d.date === todayStr);
+        if (!today) {
+          today = { date: todayStr, dow: new Date().getDay(), blocks: [], absentBlocks: 0, avgFatigue: 0, absent: false };
+          detailed.unshift(today);
+        }
+        sims.forEach(s => today.blocks.unshift({
+          hour: s.hour || "09:00", state: s.state, fatigue: s.fatigue, blink: s.blink, spanSec: s.spanSec
+        }));
+        today.absentBlocks = today.blocks.filter(b => b.state === "ABSENT").length;
+        today.avgFatigue = today.blocks.length
+          ? Math.round(today.blocks.reduce((s, b) => s + b.fatigue, 0) / today.blocks.length) : 0;
+        today.absent = today.absentBlocks >= 2;
+      }
+      return detailed;
+    }
+
+    function aggregateByRange(detailed, range) {
+      let slice;
+      if (range === "day") slice = detailed.slice(0, 1);
+      else {
+        const now = Date.now();
+        const cutoff = range === "week" ? 7 : 30;
+        slice = detailed.filter(d => (now - new Date(d.date).getTime()) / 86400000 < cutoff);
+      }
+      const allBlocks = slice.flatMap(d => d.blocks);
+      const absentDays = slice.filter(d => d.absent).length;
+      const absentBlocks = slice.reduce((s, d) => s + d.absentBlocks, 0);
+      const avgFatigue = allBlocks.length
+        ? Math.round(allBlocks.reduce((s, b) => s + b.fatigue, 0) / allBlocks.length) : 0;
+      const avgBlink = allBlocks.length
+        ? Number((allBlocks.reduce((s, b) => s + b.blink, 0) / allBlocks.length).toFixed(2)) : 0;
+      const avgSpan = allBlocks.length
+        ? Math.round(allBlocks.reduce((s, b) => s + b.spanSec, 0) / allBlocks.length) : 0;
+      return { days: slice.length, absentDays, absentBlocks, avgFatigue, avgBlink, avgSpan, dayBlocks: slice };
     }
 
     function refreshAutoUrlContext(overrideUrl = null) {
@@ -1393,11 +1523,13 @@
       } else {
         $("profWorkspace").classList.remove("hidden");
         $("profNameDisplay").textContent = currentUser.name;
+        populateProfStudentFilter();
         renderProfSeats();
         renderLiveClassAiNotification();
         renderProfSyllabusEditor();
         renderProfCharts();
         renderProfAiFeedback();
+        renderProfStudentAnalysis();
       }
       startPolling();
     });
@@ -1890,10 +2022,8 @@
       const body = $("stuHistoryBody"); if (!body) return;
       const filter = stuHistCourseFilter.value;
       const rows = [];
-      // Simulated past rows
       const sim = buildSimulatedHistoryForStudent(currentUser.name);
       sim.forEach(r => { if (filter === "all" || Number(filter) === r.courseIdx) rows.push({ ...r, sim: true }); });
-      // Current session logs
       personalLogs.forEach(l => { if (filter === "all" || Number(filter) === l.courseIdx) rows.push({ ...l, date: "Today", sim: false }); });
 
       body.innerHTML = rows.length ? rows.map(r => {
@@ -1914,7 +2044,6 @@
         </tr>`;
       }).join("") : `<tr><td colspan="6">No session data yet. Trigger a simulation or start tracking.</td></tr>`;
 
-      // Summary metrics
       const all = [...sim, ...personalLogs];
       const sessions = all.length;
       const bestSpan = all.reduce((m, r) => Math.max(m, r.spanSec), 0);
@@ -1967,7 +2096,6 @@
           options: { indexAxis: "y", scales: { x: { beginAtZero: true, max: 100 } } }
         });
       }
-      // AI interpretations
       if ($("stuBlinkInterp")) interp("stuBlinkInterp", "Higher blinks/s correlates with drowsiness. Peaks above 0.6 suggest fatigue.");
       if ($("stuSpanInterp")) interp("stuSpanInterp", "Attention span > 300s indicates strong sustained focus; < 100s suggests distraction.");
       if ($("stuTimeInterp")) interp("stuTimeInterp", "Fatigue trends rise in afternoon blocks; consider a 5-minute break every 45 min.");
@@ -2096,7 +2224,6 @@
         $("profCamVid").classList.add("hidden"); $("profCamImg").classList.add("hidden");
         $("profCamPh").style.display = "flex";
       }
-      // Web history
       const hist = info.webVisitHistory || [];
       const awayTotal = info.blockAwayTotalMs || 0;
       $("insAwayTotal").textContent = `Total: ${elapsedLabel(awayTotal)}`;
@@ -2144,12 +2271,10 @@
     }
 
     function renderProfCharts() {
-      // Generate aggregated simulated data across roster for charts
       const allSim = [];
       STUDENT_ROSTER.forEach(s => allSim.push(...buildSimulatedHistoryForStudent(s.name)));
       const cf = profHistoryClassFilter.value;
       const filtered = cf === "all" ? allSim : allSim.filter(r => r.courseIdx === Number(cf));
-      // Hour fatigue
       const byHour = { "09:00": [], "10:00": [], "13:00": [], "14:00": [], "15:00": [] };
       filtered.forEach(r => {
         const h = r.hourBlock.startsWith("09") ? "09:00" : r.hourBlock.startsWith("13") ? "13:00" : "14:00";
@@ -2160,7 +2285,6 @@
         data: { labels: Object.keys(byHour), datasets: [{ label: "Avg Fatigue %", data: Object.values(byHour).map(avg), backgroundColor: "#dc2626" }] },
         options: { scales: { y: { beginAtZero: true, max: 100 } } }
       });
-      // Topic fatigue
       const byCourse = {};
       filtered.forEach(r => { byCourse[r.courseName] = byCourse[r.courseName] || []; byCourse[r.courseName].push(r.fatigue); });
       const labels = Object.keys(byCourse);
@@ -2169,20 +2293,17 @@
         data: { labels, datasets: [{ label: "Avg Fatigue %", data: labels.map(l => avg(byCourse[l])), backgroundColor: "#bf32a4" }] },
         options: { indexAxis: "y", scales: { x: { beginAtZero: true, max: 100 } } }
       });
-      // Blink vs span
       if ($("profBlinkSpanChart")) mkChart("profBlinkSpanChart", {
         type: "scatter",
         data: { datasets: [{ label: "Students", data: filtered.slice(0, 60).map(r => ({ x: r.blink, y: r.spanSec })), backgroundColor: "#0374b5" }] },
         options: { scales: { x: { title: { display: true, text: "Blinks/s" } }, y: { title: { display: true, text: "Span (s)" } } } }
       });
-      // State mix
       const counts = { FOCUSED: 0, DROWSY: 0, DISTRACTED: 0, ABSENT: 0 };
       filtered.forEach(r => { if (counts[r.state] !== undefined) counts[r.state]++; });
       if ($("profStateChart")) mkChart("profStateChart", {
         type: "doughnut",
         data: { labels: Object.keys(counts), datasets: [{ data: Object.values(counts), backgroundColor: ["#16a34a","#2563eb","#eab308","#dc2626"] }] }
       });
-      // Seat heat
       const heat = $("profSeatHeat");
       if (heat) {
         heat.innerHTML = SEATS.map(id => {
@@ -2194,7 +2315,6 @@
             </div>`;
         }).join("");
       }
-      // Pair chart (placeholder using pair history)
       if ($("profPairChart")) mkChart("profPairChart", {
         type: "bar",
         data: { labels: ["Ericka+Sofia Back", "Ericka+Sofia Front", "Carlos+Diego", "Maya+Hannah"],
@@ -2220,61 +2340,189 @@
           "1) Mid-afternoon 5-min break. 2) Rotate seating to front rows. 3) Push quick quizzes at 14:30 and 15:30.");
     }
 
+    // ==================== INDIVIDUAL STUDENT ANALYSIS (range-aware) ====================
     function renderProfStudentAnalysis() {
       const mat = $("profStudentFilter").value;
       if (!mat) {
         $("profStudentSummary").innerHTML = `<p class="hint">Select a student to view their analysis.</p>`;
         $("profStudentCharts").style.display = "none";
+        $("profStudentWebHistory").innerHTML = `<tr><td colspan="5">Select a student.</td></tr>`;
         return;
       }
       const student = ROSTER_BY_MAT.get(mat.toUpperCase()); if (!student) return;
+
       let liveSeat = null;
       for (const [sid, info] of Object.entries(seatsData)) {
         if (info?.studentName === student.name) { liveSeat = { sid, ...info }; break; }
       }
-      const hist = buildSimulatedHistoryForStudent(student.name);
-      const absSummary = getStudentAbsenceSummary(student.name);
-      const avgFatigue = avg(hist.map(h => h.fatigue));
+
+      const detailed = getStudentDetailedHistory(student.name);
+      const agg = aggregateByRange(detailed, profStudentRange);
+      const rangeLabel = profStudentRange === "day" ? "Daily" : profStudentRange === "week" ? "Weekly" : "Monthly";
+      const liveColor = liveSeat ? (STATE_CFG[liveSeat.state]?.color || "#8b969e") : "#8b969e";
+
       $("profStudentSummary").innerHTML = `
         <div class="metrics-strip" style="margin:14px 0;">
-          <div class="metric-box surface"><div class="label">Matrícula</div><div class="value" style="font-size:1.2rem;">${student.matricula}</div><div class="sub">${student.name}</div></div>
-          <div class="metric-box surface"><div class="label">Live Status</div><div class="value" style="font-size:1.1rem;">${liveSeat ? liveSeat.state : "Not connected"}</div><div class="sub">${liveSeat ? `Seat ${liveSeat.sid} · ${liveSeat.fatigue}% fatigue` : "—"}</div></div>
-          <div class="metric-box surface"><div class="label">Avg Fatigue (sim)</div><div class="value">${avgFatigue}%</div><div class="sub">5 past sessions</div></div>
-          <div class="metric-box surface"><div class="label">Total Absence</div><div class="value" style="color:var(--st-absent);">${absSummary.totalMin} min</div><div class="sub">Sim: ${absSummary.simMin} · Live: ${absSummary.realMin}</div></div>
+          <div class="metric-box surface"><div class="label">Matrícula</div>
+            <div class="value" style="font-size:1.1rem;">${student.matricula}</div>
+            <div class="sub">${student.name}</div></div>
+          <div class="metric-box surface"><div class="label">Live Status</div>
+            <div class="value" style="font-size:1rem;color:${liveColor};">${liveSeat ? liveSeat.state : "Not connected"}</div>
+            <div class="sub">${liveSeat ? `Seat ${liveSeat.sid} · ${liveSeat.fatigue}% fatigue` : "No live seat"}</div></div>
+          <div class="metric-box surface"><div class="label">Avg Fatigue · ${rangeLabel}</div>
+            <div class="value">${agg.avgFatigue}%</div>
+            <div class="sub">${agg.days} day(s) · ${agg.absentBlocks} blocks missed</div></div>
+          <div class="metric-box surface"><div class="label">Absent Days · ${rangeLabel}</div>
+            <div class="value" style="color:var(--st-absent);">${agg.absentDays}</div>
+            <div class="sub">${profStudentRange === "day" ? "Today" : profStudentRange === "week" ? "Last 7 days" : "Last 30 days"}</div></div>
         </div>`;
+
       $("profStudentCharts").style.display = "";
-      const labels = hist.slice(0, 12).map(h => h.date.slice(5));
+      $("profStudentFatigueTitle").textContent = `Fatigue & Attention · ${rangeLabel}`;
+      $("profStudentRangeLabel").textContent = rangeLabel;
+      $("profStudentBlinkRangeLabel").textContent = rangeLabel;
+      $("profStudentHistoryHint").textContent = `${rangeLabel} · ${agg.days} day(s) · ${agg.absentDays} absent`;
+
+      let labels, fatigueData, attentionData, blinkData, spanData;
+      if (profStudentRange === "day") {
+        const day = detailed[0] || { blocks: [] };
+        labels = day.blocks.map((b, i) => `${b.hour || "B" + (i + 1)}`);
+        fatigueData = day.blocks.map(b => b.fatigue);
+        attentionData = day.blocks.map(b => 100 - b.fatigue);
+        blinkData = day.blocks.map(b => b.blink);
+        spanData = day.blocks.map(b => b.spanSec);
+      } else {
+        labels = agg.dayBlocks.map(d => d.date.slice(5));
+        fatigueData = agg.dayBlocks.map(d => d.avgFatigue);
+        attentionData = agg.dayBlocks.map(d => 100 - d.avgFatigue);
+        blinkData = agg.dayBlocks.map(d => {
+          const bs = d.blocks.filter(b => b.state !== "ABSENT");
+          return bs.length ? Number((bs.reduce((s, b) => s + b.blink, 0) / bs.length).toFixed(2)) : 0;
+        });
+        spanData = agg.dayBlocks.map(d => {
+          const bs = d.blocks.filter(b => b.state !== "ABSENT");
+          return bs.length ? Math.round(bs.reduce((s, b) => s + b.spanSec, 0) / bs.length) : 0;
+        });
+      }
+
       mkChart("profStudentFatigueChart", {
         type: "line",
-        data: { labels,
-          datasets: [
-            { label: "Fatigue %", data: hist.slice(0, 12).map(h => h.fatigue), borderColor: "#dc2626", tension: .3 },
-            { label: "Attention %", data: hist.slice(0, 12).map(h => 100 - h.fatigue), borderColor: "#16a34a", tension: .3 }
-          ]},
+        data: { labels, datasets: [
+          { label: "Fatigue %", data: fatigueData, borderColor: "#dc2626", tension: .3 },
+          { label: "Attention %", data: attentionData, borderColor: "#16a34a", tension: .3 }
+        ]},
         options: { scales: { y: { beginAtZero: true, max: 100 } } }
       });
+
       mkChart("profStudentBlinkChart", {
         type: "bar",
-        data: { labels,
-          datasets: [
-            { label: "Blink/s", data: hist.slice(0, 12).map(h => h.blink), backgroundColor: "#2563eb" },
-            { label: "Span (s)", data: hist.slice(0, 12).map(h => h.spanSec), backgroundColor: "#eab308" }
-          ]}
+        data: { labels, datasets: [
+          { label: "Blink/s", data: blinkData, backgroundColor: "#2563eb" },
+          { label: "Span (s)", data: spanData, backgroundColor: "#eab308" }
+        ]}
       });
+
       const tbody = $("profStudentWebHistory");
       tbody.innerHTML = "";
-      hist.forEach(h => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `<td>Simulated ${h.state.toLowerCase()}</td><td>${h.courseName}</td>
-          <td>${h.date} ${h.hourBlock.split("–")[0].trim()}</td><td>${h.date} ${h.hourBlock.split("–")[1].trim()}</td>
-          <td>${h.absentMin > 0 ? `Absent ${h.absentMin} min` : "Full attendance"}</td>`;
-        tbody.appendChild(tr);
-      });
+
+      if (profStudentRange !== "day") {
+        agg.dayBlocks.filter(d => d.absent).forEach(d => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td style="color:var(--st-absent);font-weight:700;">Absent Day</td>
+            <td>—</td><td>${d.date}</td><td>${d.absentBlocks} blocks missed</td><td>—</td>`;
+          tbody.appendChild(tr);
+        });
+      }
+
+      if (profStudentRange === "day") {
+        const day = detailed[0] || { blocks: [], date: "" };
+        day.blocks.forEach((b, i) => {
+          const col = STATE_CFG[b.state]?.color || "#8b969e";
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td><span class="pill" style="color:${col};font-weight:700;">${b.state}</span></td>
+            <td>${b.hour || "Block " + (i + 1)}</td>
+            <td>${day.date}</td>
+            <td>${b.state === "ABSENT" ? "No connection" : `Fatigue ${b.fatigue}% · ${b.blink} blinks/s`}</td>
+            <td>${fmtSpan(b.spanSec)}</td>`;
+          tbody.appendChild(tr);
+        });
+      } else {
+        agg.dayBlocks.slice(0, 14).forEach(d => {
+          const col = d.absent ? "var(--st-absent)" : d.avgFatigue >= 60 ? "var(--st-distracted)" : "var(--st-focused)";
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td><span class="pill" style="color:${col};font-weight:700;">${d.absent ? "Absent" : "Present"}</span></td>
+            <td>${d.dow === 1 ? "Mon" : d.dow === 2 ? "Tue" : d.dow === 3 ? "Wed" : d.dow === 4 ? "Thu" : "Fri"}</td>
+            <td>${d.date}</td>
+            <td>Avg fatigue ${d.avgFatigue}% · ${d.absentBlocks} blocks missed</td>
+            <td>—</td>`;
+          tbody.appendChild(tr);
+        });
+      }
     }
 
     $("profStudentFilter")?.addEventListener("change", renderProfStudentAnalysis);
 
-    // Professor sim buttons
+    // ==================== PROFESSOR SIMULATION FOR SELECTED STUDENT ====================
+    window.simSelectedStudent = (state, fatigue) => {
+      const mat = $("profStudentFilter").value;
+      if (!mat) { alert("Select a student first."); return; }
+      const student = ROSTER_BY_MAT.get(mat.toUpperCase());
+      if (!student) return;
+
+      const block = {
+        state, fatigue,
+        blink: state === "DROWSY" ? 0.85 : state === "DISTRACTED" ? 0.4 : 0.25,
+        spanSec: state === "FOCUSED" ? 420 : state === "DISTRACTED" ? 120 : state === "DROWSY" ? 60 : 0,
+        hour: `${String(new Date().getHours()).padStart(2, "0")}:00`
+      };
+      if (!simStudentRecords[student.name]) simStudentRecords[student.name] = [];
+      simStudentRecords[student.name].unshift(block);
+      if (simStudentRecords[student.name].length > 20) simStudentRecords[student.name].pop();
+
+      // Update live seat if connected (propagates to Live Classroom, Video Wall, etc.)
+      let liveSeatId = null;
+      for (const [sid, info] of Object.entries(seatsData)) {
+        if (info?.studentName === student.name) { liveSeatId = sid; break; }
+      }
+      if (liveSeatId && seatsData[liveSeatId]) {
+        const seat = seatsData[liveSeatId];
+        writeSeat(liveSeatId, { ...seat, state, fatigue, blink: block.blink, spanSec: block.spanSec, hour: block.hour, updatedAt: Date.now() });
+      }
+
+      // Re-render every professor tab that reflects the change
+      renderProfStudentAnalysis();
+      if (liveSeatId) {
+        renderProfSeats();
+        updateProfMetrics();
+        renderLiveClassAiNotification();
+        renderWall();
+      }
+      if ($("profHistoryTab").classList.contains("active")) renderProfCharts();
+      if ($("profAiTab").classList.contains("active")) renderProfAiFeedback();
+    };
+
+    window.simClearStudentSims = () => {
+      const mat = $("profStudentFilter").value;
+      if (!mat) { alert("Select a student first."); return; }
+      const student = ROSTER_BY_MAT.get(mat.toUpperCase());
+      if (!student) return;
+      delete simStudentRecords[student.name];
+      renderProfStudentAnalysis();
+      if ($("profHistoryTab").classList.contains("active")) renderProfCharts();
+      if ($("profAiTab").classList.contains("active")) renderProfAiFeedback();
+    };
+
+    // Range button delegation
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("#profStudentRangeBar .subview-btn");
+      if (!btn) return;
+      document.querySelectorAll("#profStudentRangeBar .subview-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      profStudentRange = btn.dataset.range;
+      renderProfStudentAnalysis();
+    });
+
+    // Professor sim buttons (Live Classroom)
     $("simFillClassBtn")?.addEventListener("click", () => {
       const names = ["ARANZA ANGULO LÓPEZ", "CAROLINA RUÍZ ROBLES", "ALANIS RIVERA ESCOBOZA", "MARÍA JOSÉ SAMANIEGO SOUFFLÉ", "PAULINA YOLANDA CERVANTES ORNELAS", "XIMENA PAREDES MENESES"];
       names.forEach((n, i) => {
@@ -2298,13 +2546,6 @@
       seatsData = {}; inspectedSeat = null;
       renderProfSeats(); updateProfMetrics(); renderLiveClassAiNotification(); renderWall(); renderProfCharts();
     });
-
-    // Fix global exposure for inline onclick
-    window.inspectProfSeat = window.inspectProfSeat || inspectProfSeat;
-    window.pickSingleSeat = window.pickSingleSeat || pickSingleSeat;
-
-    // Initial render of student history absence + AI review (only after login)
-    // (they are called inside enterBtn handler)
   </script>
 </body>
 </html>

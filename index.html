@@ -588,9 +588,9 @@
     <section id="stuLiveTab" class="app-view active">
       <div class="sim-toolbar surface">
         <strong>Student Simulation:</strong>
-        <button type="button" class="btn btn-sim" onclick="simStudent('FOCUSED', 15, '09:00', 0.14)">Focused · Green (09:00)</button>
-        <button type="button" class="btn btn-sim" onclick="simStudent('DISTRACTED', 65, '14:00', 0.24)">Distracted · Yellow (14:00)</button>
-        <button type="button" class="btn btn-sim" onclick="simStudent('DROWSY', 85, '15:00', 0.72)">Drowsy · Blue (15:00)</button>
+        <button type="button" class="btn btn-sim" onclick="simStudent('FOCUSED', 15, '09:00', 0.25)">Focused · Green (09:00)</button>
+        <button type="button" class="btn btn-sim" onclick="simStudent('DISTRACTED', 65, '14:00', 0.40)">Distracted · Yellow (14:00)</button>
+        <button type="button" class="btn btn-sim" onclick="simStudent('DROWSY', 85, '15:00', 0.85)">Drowsy · Blue (15:00)</button>
         <button type="button" class="btn btn-stop" onclick="simStudent('ABSENT', 100, '15:00', 0.0)">Absent · Red</button>
       </div>
 
@@ -606,9 +606,9 @@
           <div class="sub">Continuous focused duration</div>
         </div>
         <div class="metric-box surface">
-          <div class="label"><i data-ic="flame"></i>Blinking &amp; Fatigue</div>
-          <div class="value" id="stuBlinkVal">0.00 · 0%</div>
-          <div class="sub">Blink index &amp; fatigue score</div>
+          <div class="label"><i data-ic="flame"></i>Blinking (Live Avg)</div>
+          <div class="value" id="stuBlinkVal">0.00 blinks/s</div>
+          <div class="sub" id="stuBlinkSub">Avg blinks per second · 0% fatigue</div>
         </div>
         <div class="metric-box surface">
           <div class="label"><i data-ic="sync"></i>Active Tab &amp; Sync</div>
@@ -633,7 +633,7 @@
           <div class="seat-grid" id="stuSeatGrid"></div>
 
           <div class="auto-url-strip">
-            <span><strong>Auto-Captured URL / Context:</strong></span>
+            <span><strong>Auto URL / Resource:</strong></span>
             <code id="stuAutoUrlDisplay">Detecting...</code>
           </div>
         </div>
@@ -670,7 +670,7 @@
     <section id="stuAnalysisTab" class="app-view">
       <div class="grid2">
         <div class="panel surface">
-          <div class="panel-head"><h2><i data-ic="chart"></i>Blinking Over Time</h2><span>Eye blink intensity &amp; drowsiness</span></div>
+          <div class="panel-head"><h2><i data-ic="chart"></i>Blinking Over Time</h2><span>Avg blinks/sec &amp; drowsiness</span></div>
           <div class="chart-box"><canvas id="stuBlinkChart"></canvas></div>
           <p class="interp" id="stuBlinkInterp"></p>
         </div>
@@ -886,11 +886,11 @@
             <video id="profCamVid" autoplay playsinline muted class="hidden"></video>
             <img id="profCamImg" alt="Student Camera" class="hidden" />
             <div id="profCamPh" style="display:flex;align-items:center;justify-content:center;height:100%;padding:18px;text-align:center;color:#94a3b8;font-size:.85rem;">
-              Select an occupied seat to inspect the student's camera, auto-captured URL/tab, and fatigue level.
+              Select an occupied seat to inspect the student's camera, exact URL/resource, and fatigue level.
             </div>
           </div>
 
-          <!-- Beneath the student's video: Platform tab + Auto-captured URL / File -->
+          <!-- Beneath the student's video: Platform tab + Exact URL / Resource -->
           <div class="student-tab-box">
             <div class="student-tab-row">
               <span><strong>Platform Tab:</strong></span>
@@ -955,7 +955,6 @@
 
     <!-- PROF TAB 3: HISTORICAL DATA & STUDENT/PAIR SEATING ANALYTICS -->
     <section id="profHistoryTab" class="app-view">
-      <!-- Scope Filter: General vs. Specific Class -->
       <div class="filter-bar surface">
         <div>
           <strong style="font-size:.95rem;"><i data-ic="chart"></i>Analytics Scope: <span id="profHistScopeLabel" style="color:var(--accent-slate);">General (All Classes)</span></strong>
@@ -978,7 +977,7 @@
       </div>
 
       <div class="grid2">
-        <div class="panel surface"><div class="panel-head"><h2><i data-ic="flame"></i>Class Blinking &amp; Attention Span</h2><span>Mean blink score vs. attention span (s)</span></div><div class="chart-box"><canvas id="profBlinkSpanChart"></canvas></div><p class="interp" id="profBlinkSpanInterp"></p></div>
+        <div class="panel surface"><div class="panel-head"><h2><i data-ic="flame"></i>Class Blinking &amp; Attention Span</h2><span>Avg blinks/sec vs. attention span (s)</span></div><div class="chart-box"><canvas id="profBlinkSpanChart"></canvas></div><p class="interp" id="profBlinkSpanInterp"></p></div>
         <div class="panel surface"><div class="panel-head"><h2><i data-ic="users"></i>Student &amp; Pair Distraction Analysis</h2><span>Co-seating &amp; row comparisons</span></div><div class="chart-box"><canvas id="profPairChart"></canvas></div><p class="interp" id="profPairInterp"></p></div>
       </div>
 
@@ -1163,32 +1162,60 @@
 
     let role = "student";
     let currentStudentTab = "Live";
+    let activeResourceUrl = null;
+
+    // Blinking per-second live tracking state
+    const blinkTimestamps = [];
+    let eyeClosedNow = false;
+    let trackingStartMs = null;
+    let avgBlinksPerSec = 0.25;
+    let currentFatiguePct = 15;
+
+    function recordBlinkEvent(atMs = Date.now()) {
+      blinkTimestamps.push(atMs);
+      while (blinkTimestamps.length && atMs - blinkTimestamps[0] > 60000) {
+        blinkTimestamps.shift();
+      }
+      updateAvgBlinksPerSec(atMs);
+    }
+
+    function updateAvgBlinksPerSec(nowMs = Date.now()) {
+      while (blinkTimestamps.length && nowMs - blinkTimestamps[0] > 60000) {
+        blinkTimestamps.shift();
+      }
+      const elapsedSec = trackingStartMs ? Math.max(1, (nowMs - trackingStartMs) / 1000) : 60;
+      const windowSec = Math.min(60, elapsedSec);
+      avgBlinksPerSec = Number((blinkTimestamps.length / windowSec).toFixed(2));
+    }
+
+    function formatBlinkDisplay() {
+      return `${avgBlinksPerSec.toFixed(2)} blinks/s`;
+    }
+
+    function detectCurrentUrlContext(overrideUrl = null) {
+      if (overrideUrl) return overrideUrl;
+      if (activeResourceUrl) return activeResourceUrl;
+      return window.location.href || document.URL || "";
+    }
+
     let autoCapturedUrl = detectCurrentUrlContext();
     let currentUser = { name: "Ericka", courseIdx: 8, seatId: null };
     let seatsData = {};
     let personalLogs = [
-      { hour: "09:00", hourBlock: "09:00 – 11:30", courseIdx: 0, courseName: "Integrated Circuit Processing Tchnology", state: "FOCUSED", fatigue: 18, blink: 0.14, spanSec: 420 },
-      { hour: "10:00", hourBlock: "09:00 – 11:30", courseIdx: 0, courseName: "Integrated Circuit Processing Tchnology", state: "FOCUSED", fatigue: 24, blink: 0.17, spanSec: 380 },
-      { hour: "14:00", hourBlock: "13:00 – 16:30", courseIdx: 8, courseName: "Semiconductor Thin Film Technology", state: "DISTRACTED", fatigue: 68, blink: 0.25, spanSec: 110 },
-      { hour: "15:00", hourBlock: "13:00 – 16:30", courseIdx: 8, courseName: "Semiconductor Thin Film Technology", state: "DROWSY", fatigue: 84, blink: 0.71, spanSec: 65 }
+      { hour: "09:00", hourBlock: "09:00 – 11:30", courseIdx: 0, courseName: "Integrated Circuit Processing Tchnology", state: "FOCUSED", fatigue: 18, blink: 0.25, spanSec: 420 },
+      { hour: "10:00", hourBlock: "09:00 – 11:30", courseIdx: 0, courseName: "Integrated Circuit Processing Tchnology", state: "FOCUSED", fatigue: 24, blink: 0.28, spanSec: 380 },
+      { hour: "14:00", hourBlock: "13:00 – 16:30", courseIdx: 8, courseName: "Semiconductor Thin Film Technology", state: "DISTRACTED", fatigue: 68, blink: 0.42, spanSec: 110 },
+      { hour: "15:00", hourBlock: "13:00 – 16:30", courseIdx: 8, courseName: "Semiconductor Thin Film Technology", state: "DROWSY", fatigue: 84, blink: 0.85, spanSec: 65 }
     ];
     let inspectedSeat = null;
     let pollTimer = null;
     let attentionSpanSec = 180;
-    let currentBlinkScore = 0.14;
     let calYear = new Date().getFullYear();
     let calMonth = new Date().getMonth();
 
-    // Automatically grab current page URL / document context without user input
-    function detectCurrentUrlContext(overrideLabel = null) {
-      if (overrideLabel) return overrideLabel;
-      const href = window.location.href || "";
-      if (document.hidden) return `${href || document.title} (Background Tab)`;
-      return href || document.title || "Active Session";
-    }
-
-    function refreshAutoUrlContext(overrideLabel = null) {
-      autoCapturedUrl = detectCurrentUrlContext(overrideLabel);
+    function refreshAutoUrlContext(overrideUrl = null) {
+      if (overrideUrl) activeResourceUrl = overrideUrl;
+      autoCapturedUrl = detectCurrentUrlContext(overrideUrl);
       if ($("stuAutoUrlDisplay")) $("stuAutoUrlDisplay").textContent = autoCapturedUrl;
       if (currentUser.seatId && seatsData[currentUser.seatId]) {
         seatsData[currentUser.seatId].activeTab = currentStudentTab;
@@ -1197,11 +1224,14 @@
       }
     }
 
-    window.addEventListener("hashchange", () => refreshAutoUrlContext());
-    window.addEventListener("popstate", () => refreshAutoUrlContext());
-    document.addEventListener("visibilitychange", () => refreshAutoUrlContext());
-    window.addEventListener("blur", () => refreshAutoUrlContext(`${window.location.href || document.title} (Window Unfocused)`));
-    window.addEventListener("focus", () => refreshAutoUrlContext());
+    window.addEventListener("hashchange", () => {
+      activeResourceUrl = null;
+      refreshAutoUrlContext();
+    });
+    window.addEventListener("popstate", () => {
+      activeResourceUrl = null;
+      refreshAutoUrlContext();
+    });
 
     function getClassBlockMetrics(cIdx, hourFilter = null) {
       const c = classes[cIdx];
@@ -1358,11 +1388,14 @@
 
       if (role === "student") {
         currentStudentTab = "Live";
+        activeResourceUrl = null;
         autoCapturedUrl = detectCurrentUrlContext();
         $("studentWorkspace").classList.remove("hidden");
         $("stuNameDisplay").textContent = currentUser.name;
         $("stuActiveCourseSub").textContent = classes[currentUser.courseIdx].name;
         $("stuAutoUrlDisplay").textContent = autoCapturedUrl;
+        $("stuBlinkVal").textContent = formatBlinkDisplay();
+        $("stuBlinkSub").textContent = `Avg blinks per second · ${currentFatiguePct}% fatigue`;
         renderStudentSeats();
         renderStudentHistory();
         renderStudentAiReview();
@@ -1416,6 +1449,11 @@
     function startPolling() {
       if (pollTimer) clearInterval(pollTimer);
       const poll = async () => {
+        if (role === "student" && isTracking) {
+          updateAvgBlinksPerSec(Date.now());
+          $("stuBlinkVal").textContent = formatBlinkDisplay();
+          $("stuBlinkSub").textContent = `Avg blinks per second · ${currentFatiguePct}% fatigue`;
+        }
         const root = fbRoot();
         if (!root) return;
         try {
@@ -1486,8 +1524,8 @@
         activeTab: currentStudentTab,
         webTab: autoCapturedUrl,
         state: "FOCUSED",
-        fatigue: 15,
-        blink: 0.14,
+        fatigue: currentFatiguePct,
+        blink: avgBlinksPerSec,
         spanSec: attentionSpanSec,
         hour: "09:00",
         hourBlock: c.time,
@@ -1499,7 +1537,7 @@
       renderStudentSeats();
     };
 
-    window.simStudent = (state, fatigue, hour = "14:00", blink = 0.15) => {
+    window.simStudent = (state, fatigue, hour = "14:00", blinksPerSec = 0.25) => {
       if (!currentUser.seatId) pickSingleSeat("A1");
       const c = classes[currentUser.courseIdx];
       const cfg = STATE_CFG[state] || STATE_CFG.FOCUSED;
@@ -1515,10 +1553,12 @@
       }
       autoCapturedUrl = detectCurrentUrlContext();
       $("stuAutoUrlDisplay").textContent = autoCapturedUrl;
-      currentBlinkScore = blink;
+      avgBlinksPerSec = Number(blinksPerSec.toFixed(2));
+      currentFatiguePct = fatigue;
 
       $("stuSpanVal").textContent = fmtSpan(attentionSpanSec);
-      $("stuBlinkVal").textContent = `${blink.toFixed(2)} · ${fatigue}%`;
+      $("stuBlinkVal").textContent = formatBlinkDisplay();
+      $("stuBlinkSub").textContent = `Avg blinks per second · ${fatigue}% fatigue`;
 
       personalLogs.unshift({
         hour,
@@ -1527,7 +1567,7 @@
         courseName: c.name,
         state,
         fatigue,
-        blink,
+        blink: avgBlinksPerSec,
         spanSec: attentionSpanSec
       });
 
@@ -1539,7 +1579,7 @@
           webTab: autoCapturedUrl,
           state,
           fatigue,
-          blink,
+          blink: avgBlinksPerSec,
           spanSec: attentionSpanSec,
           hour,
           hourBlock: c.time,
@@ -1677,6 +1717,7 @@
         let ts = Math.floor(performance.now());
         if (ts <= lastTs) ts = lastTs + 1;
         lastTs = ts;
+        const nowWallMs = Date.now();
         const res = faceLandmarker.detectForVideo(video, ts);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -1690,11 +1731,21 @@
           const vertLook = Math.max(val("eyeLookDownLeft"), val("eyeLookDownRight")) * 0.65;
           lookScore = Math.max(horizLook, vertLook);
 
+          // Count each blink transition when eye blink rises above threshold
+          const isClosed = blinkScore > 0.52;
+          if (isClosed && !eyeClosedNow) {
+            recordBlinkEvent(nowWallMs);
+          }
+          eyeClosedNow = isClosed;
+
           if (blinkScore > 0.56) rawState = "DROWSY";
           else if (lookScore > 0.62) rawState = "DISTRACTED";
           else rawState = "FOCUSED";
+        } else {
+          eyeClosedNow = false;
         }
 
+        updateAvgBlinksPerSec(nowWallMs);
         const state = smoothState(rawState);
         const fatigue = state === "ABSENT" ? 95
           : state === "DROWSY" ? Math.min(98, Math.round(72 + blinkScore * 25))
@@ -1704,7 +1755,7 @@
         if (state === "FOCUSED") attentionSpanSec += 1;
         else if (state === "DISTRACTED" || state === "DROWSY") attentionSpanSec = Math.max(5, attentionSpanSec - 1);
         else attentionSpanSec = 0;
-        currentBlinkScore = blinkScore;
+        currentFatiguePct = fatigue;
 
         const cfg = STATE_CFG[state] || STATE_CFG.FOCUSED;
         $("stuStatusPanel").style.setProperty("--active-color", cfg.color);
@@ -1712,10 +1763,11 @@
         $("stuPulseState").textContent = state;
         $("stuPulseNote").textContent = cfg.note;
         $("stuSpanVal").textContent = fmtSpan(attentionSpanSec);
-        $("stuBlinkVal").textContent = `${blinkScore.toFixed(2)} · ${fatigue}%`;
+        $("stuBlinkVal").textContent = formatBlinkDisplay();
+        $("stuBlinkSub").textContent = `Avg blinks per second · ${fatigue}% fatigue`;
 
-        if (Date.now() - lastPush > 2200) {
-          lastPush = Date.now();
+        if (nowWallMs - lastPush > 2200) {
+          lastPush = nowWallMs;
           snapCtx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
           const snap = snapCanvas.toDataURL("image/jpeg", 0.35);
           const nowH = `${String(new Date().getHours()).padStart(2,"0")}:00`;
@@ -1729,7 +1781,7 @@
             courseName: c.name,
             state,
             fatigue,
-            blink: Number(blinkScore.toFixed(2)),
+            blink: avgBlinksPerSec,
             spanSec: attentionSpanSec
           });
           if (personalLogs.length > 60) personalLogs.pop();
@@ -1742,14 +1794,14 @@
               webTab: autoCapturedUrl,
               state,
               fatigue,
-              blink: Number(blinkScore.toFixed(2)),
+              blink: avgBlinksPerSec,
               spanSec: attentionSpanSec,
               hour: nowH,
               hourBlock: c.time,
               courseIdx: currentUser.courseIdx,
               topic: c.name,
               snapshot: snap,
-              updatedAt: Date.now()
+              updatedAt: nowWallMs
             });
           }
         }
@@ -1765,6 +1817,9 @@
         camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
         video.srcObject = camStream;
         await video.play();
+        trackingStartMs = Date.now();
+        blinkTimestamps.length = 0;
+        eyeClosedNow = false;
         isTracking = true;
         $("stopCamBtn").disabled = false;
         $("stuCamStatus").textContent = "Tracking Live";
@@ -1779,6 +1834,8 @@
     function stopCamera() {
       stopRtcAnswerer();
       isTracking = false;
+      trackingStartMs = null;
+      eyeClosedNow = false;
       if (rafId) cancelAnimationFrame(rafId);
       if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1906,6 +1963,15 @@
       }).join("") : `<p style="color:var(--text-dim);">No scheduled classes on this day.</p>`;
     }
 
+    function resolveResourceUrl(rawUrl) {
+      if (!rawUrl) return window.location.href;
+      try {
+        return new URL(rawUrl, window.location.href).href;
+      } catch {
+        return rawUrl;
+      }
+    }
+
     function renderStudentNotesSearch() {
       const q = $("noteSearchInput").value.trim().toLowerCase();
       const cf = $("noteCourseFilter").value;
@@ -1927,12 +1993,15 @@
             <span class="pill">${it.courseName}</span>
           </div>
           <p style="font-size:.84rem;color:var(--text-dim);margin-top:6px;">${it.notes || "No notes added yet."}</p>
-          ${it.docs.length ? `<div style="margin-top:6px;font-size:.8rem;">Documents: ${it.docs.map(d => `<a href="${d.url}" onclick="window.openStudentDoc('${d.title}');return false;" style="color:var(--accent-slate);margin-right:10px;">${d.title}</a>`).join("")}</div>` : ""}
+          ${it.docs.length ? `<div style="margin-top:6px;font-size:.8rem;">Documents: ${it.docs.map(d => {
+            const exact = resolveResourceUrl(d.url);
+            return `<a href="${exact}" data-doc-url="${encodeURIComponent(exact)}" onclick="window.openStudentDoc(decodeURIComponent(this.dataset.docUrl));return false;" style="color:var(--accent-slate);margin-right:10px;">${d.title}</a>`;
+          }).join("")}</div>` : ""}
         </div>
       `).join("") : `<p style="color:var(--text-dim);font-size:.85rem;">No matching hour notes found.</p>`;
     }
-    window.openStudentDoc = (docTitle) => {
-      refreshAutoUrlContext(`${window.location.href || "app"}#${encodeURIComponent(docTitle)}`);
+    window.openStudentDoc = (exactUrl) => {
+      refreshAutoUrlContext(exactUrl);
     };
     $("noteSearchInput").addEventListener("input", renderStudentNotesSearch);
     $("noteCourseFilter").addEventListener("change", renderStudentNotesSearch);
@@ -2003,15 +2072,15 @@
         data: {
           labels,
           datasets: [{
-            label: "Blink Score",
-            data: logs.map(l => Number((l.blink ?? 0.15).toFixed(2))),
+            label: "Avg Blinks / sec",
+            data: logs.map(l => Number((l.blink ?? 0.25).toFixed(2))),
             borderColor: "#2563eb",
             backgroundColor: "rgba(37,99,235,.16)",
             fill: true,
             tension: .35
           }]
         },
-        options: { scales: { y: { min: 0, max: 1 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "" } } }
+        options: { scales: { y: { min: 0 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "/s" } } }
       });
 
       mkChart("stuSpanChart", {
@@ -2071,9 +2140,9 @@
       });
 
       if (logs.length) {
-        const maxBlink = Math.max(...logs.map(l => Number(l.blink ?? 0.15)));
+        const peakBlinkRate = Math.max(...logs.map(l => Number(l.blink ?? 0.25)));
         const avgSpan = avg(logs.map(l => Number(l.spanSec ?? 120)));
-        interp("stuBlinkInterp", `Peak blink index reached ${maxBlink.toFixed(2)}. Values above 0.56 indicate prolonged eye closure / drowsiness (Blue).`);
+        interp("stuBlinkInterp", `Peak blink rate reached ${peakBlinkRate.toFixed(2)} blinks/s. Elevated blinking paired with eye closure indicates drowsiness (Blue).`);
         interp("stuSpanInterp", `Average sustained attention span is ${avgSpan}s (${fmtSpan(avgSpan)}). Distraction (Yellow) or drowsiness (Blue) shortens continuous focus streaks.`);
         const pk = logs.reduce((a, b) => b.fatigue > a.fatigue ? b : a);
         interp("stuTimeInterp", `Peak fatigue was ${pk.fatigue}% at ${pk.hour}.`);
@@ -2155,14 +2224,13 @@
       }
 
       $("insStudentTab").textContent = s.activeTab || "Live";
-      const urlText = s.webTab || window.location.href || "Active Session";
-      const isUnfocusedWindow = /unfocused|background/i.test(urlText);
-      $("insStudentWebTab").textContent = urlText;
-      $("insStudentWebTab").style.color = isUnfocusedWindow ? "var(--st-distracted)" : "var(--st-focused)";
+      const exactUrl = s.webTab || window.location.href || "";
+      $("insStudentWebTab").textContent = exactUrl;
+      $("insStudentWebTab").style.color = "var(--st-focused)";
 
       $("insName").textContent = s.studentName;
       $("insState").innerHTML = `<span class="pill" style="color:${STATE_CFG[s.state]?.color};">${s.state}</span>`;
-      $("insFatigue").textContent = `${s.fatigue}% · Blink ${Number(s.blink ?? 0.14).toFixed(2)}`;
+      $("insFatigue").textContent = `${s.fatigue}% · ${Number(s.blink ?? 0).toFixed(2)} blinks/s`;
       $("insSpan").textContent = fmtSpan(Number(s.spanSec ?? 120));
       $("insTopic").textContent = `${s.hour || ""} · ${s.topic || ""}`;
       $("pEspLed").textContent = STATE_CFG[s.state]?.led || "LED1";
@@ -2314,7 +2382,7 @@
       if (!classes[idx].hourNotes) classes[idx].hourNotes = {};
       const existing = classes[idx].hourNotes[hr] || { topic: `${hr} Class Topic`, notes: "", docs: [] };
       const docs = [...(existing.docs || [])];
-      if (fileInput.files?.[0]) docs.push({ title: fileInput.files[0].name, url: `#file-${encodeURIComponent(fileInput.files[0].name)}` });
+      if (fileInput.files?.[0]) docs.push({ title: fileInput.files[0].name, url: `${window.location.href}#file-${encodeURIComponent(fileInput.files[0].name)}` });
       if (urlInput) docs.push({ title: urlInput, url: urlInput });
 
       classes[idx].hourNotes[hr] = {
@@ -2349,14 +2417,14 @@
     // ==================== PROFESSOR SIMULATION BUTTONS ====================
     $("simFillClassBtn").addEventListener("click", () => {
       const c = classes[currentUser.courseIdx];
-      const baseUrl = window.location.href || "https://classroom.local/monitor";
+      const exactUrl = window.location.href || "";
       const sample = [
-        { seatId: "A1", studentName: "Maya Lin", activeTab: "Live", webTab: `${baseUrl}#live`, state: "FOCUSED", fatigue: 18, blink: 0.13, spanSec: 510, hour: "09:00" },
-        { seatId: "A3", studentName: "Carlos Ruiz", activeTab: "Schedule", webTab: `${baseUrl}#schedule (Window Unfocused)`, state: "DISTRACTED", fatigue: 62, blink: 0.22, spanSec: 140, hour: "14:00" },
-        { seatId: "B2", studentName: "Wei-Ting Wu", activeTab: "AI Review", webTab: `${baseUrl}#PVD_Stress_Guide.pdf`, state: "DROWSY", fatigue: 84, blink: 0.72, spanSec: 70, hour: "15:00" },
-        { seatId: "C3", studentName: "Ericka", activeTab: "Live", webTab: `${baseUrl}#live (Window Unfocused)`, state: "DISTRACTED", fatigue: 71, blink: 0.28, spanSec: 95, hour: "14:00" },
-        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: `${baseUrl}#history (Window Unfocused)`, state: "DISTRACTED", fatigue: 69, blink: 0.26, spanSec: 105, hour: "14:00" },
-        { seatId: "B4", studentName: "Hannah Park", activeTab: "Live", webTab: `${baseUrl}#live`, state: "ABSENT", fatigue: 95, blink: 0.0, spanSec: 0, hour: "15:00" }
+        { seatId: "A1", studentName: "Maya Lin", activeTab: "Live", webTab: exactUrl, state: "FOCUSED", fatigue: 18, blink: 0.24, spanSec: 510, hour: "09:00" },
+        { seatId: "A3", studentName: "Carlos Ruiz", activeTab: "Schedule", webTab: exactUrl, state: "DISTRACTED", fatigue: 62, blink: 0.38, spanSec: 140, hour: "14:00" },
+        { seatId: "B2", studentName: "Wei-Ting Wu", activeTab: "AI Review", webTab: exactUrl, state: "DROWSY", fatigue: 84, blink: 0.86, spanSec: 70, hour: "15:00" },
+        { seatId: "C3", studentName: "Ericka", activeTab: "Live", webTab: exactUrl, state: "DISTRACTED", fatigue: 71, blink: 0.44, spanSec: 95, hour: "14:00" },
+        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: exactUrl, state: "DISTRACTED", fatigue: 69, blink: 0.41, spanSec: 105, hour: "14:00" },
+        { seatId: "B4", studentName: "Hannah Park", activeTab: "Live", webTab: exactUrl, state: "ABSENT", fatigue: 95, blink: 0.0, spanSec: 0, hour: "15:00" }
       ];
       sample.forEach(s => writeSeat(s.seatId, { ...s, hourBlock: c.time, courseIdx: currentUser.courseIdx, topic: c.name, snapshot: "", updatedAt: Date.now() }));
       renderProfSeats();
@@ -2375,7 +2443,7 @@
           ...seatsData[id],
           fatigue: f,
           state: st,
-          blink: st === "DROWSY" ? 0.68 : 0.25,
+          blink: st === "DROWSY" ? 0.82 : 0.42,
           spanSec: Math.max(30, Math.round((seatsData[id].spanSec || 120) * 0.65)),
           hour: "15:00"
         });
@@ -2456,7 +2524,7 @@
           i: "target",
           k: "var(--st-drowsy)",
           t: "Ocular Blinking & Attention Span Intervention",
-          b: "Students with rising blink scores (>0.56) and short attention spans (<120s) benefit from short active prompts rather than passive slides."
+          b: "Students with elevated blink rates and short attention spans (<120s) benefit from short active prompts rather than passive slides."
         }
       ];
     }
@@ -2509,16 +2577,16 @@
       const spanData = isGeneral
         ? [480, 390, 260, 145, 95]
         : (selectedClass.slot === "am" ? [520, 460, 410, 370] : [310, 210, 130, 95]);
-      const blinkData = isGeneral
-        ? [14, 21, 34, 52, 68]
-        : (selectedClass.slot === "am" ? [13, 16, 20, 24] : [28, 44, 62, 69]);
+      const blinkRateData = isGeneral
+        ? [0.22, 0.28, 0.36, 0.52, 0.78]
+        : (selectedClass.slot === "am" ? [0.20, 0.24, 0.29, 0.33] : [0.35, 0.50, 0.72, 0.84]);
       mkChart("profBlinkSpanChart", {
         type: "bar",
         data: {
           labels: isGeneral ? ["09:00", "10:00", "13:00", "14:00", "15:00"] : hourLabels,
           datasets: [
             { label: "Attention Span (s)", data: spanData, backgroundColor: "#16a34a" },
-            { label: "Blink Index x100", data: blinkData, backgroundColor: "#2563eb" }
+            { label: "Avg Blinks / sec", data: blinkRateData, backgroundColor: "#2563eb" }
           ]
         },
         options: { plugins: { valueLabels: { suffix: "" } } }
@@ -2571,7 +2639,7 @@
       interp("profTopicInterp", isGeneral
         ? "Afternoon technical courses show higher fatigue; pair dense explanations with interactive checkpoints."
         : "Compares individual hour topics inside this class so you can pinpoint which lecture segment loses focus.");
-      interp("profBlinkSpanInterp", "As blink index rises toward 0.65+, average attention span drops sharply.");
+      interp("profBlinkSpanInterp", "As average blinks/sec rises into drowsiness levels, average attention span drops sharply.");
       interp("profPairInterp", "Ericka + Sofia show 78% distraction together at the back/end of a row vs. 19% near the front.");
       interp("profStateInterp", "Green = Focused, Blue = Drowsy, Yellow = Distracted, Red = Absent.");
       interp("profZoneInterp", `Front Row A averages ${z.A}% vs. Row C at ${z.C}%.`);

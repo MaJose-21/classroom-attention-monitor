@@ -328,7 +328,8 @@
       text-transform: uppercase;
       color: var(--text-dim);
     }
-    .seat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .seat-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 900px) { .seat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     .seat-card {
       position: relative;
       padding: 12px 10px;
@@ -816,9 +817,12 @@
     <!-- PROF TAB 1: LIVE SEATING CHART & CAMERAS -->
     <section id="profLiveTab" class="app-view active">
       <div class="sim-toolbar surface">
-        <strong>Classroom Simulation:</strong>
-        <button id="simFillClassBtn" type="button" class="btn btn-sim">Simulate Registered Class (30 Students)</button>
-        <button id="simFatigueWaveBtn" type="button" class="btn btn-sim">Simulate 14:00–16:00 Fatigue</button>
+        <strong>Classroom Avg Attention Simulation (30 Seats + History):</strong>
+        <button id="simClassFocusedBtn" type="button" class="btn btn-sim" style="border-color:var(--st-focused);">Focused · Green (LED1)</button>
+        <button id="simClassDistractedBtn" type="button" class="btn btn-sim" style="border-color:var(--st-distracted);">Distracted · Yellow (LED2)</button>
+        <button id="simClassDrowsyBtn" type="button" class="btn btn-sim" style="border-color:var(--st-drowsy);">Drowsy · Blue (LED3)</button>
+        <button id="simClassAbsentBtn" type="button" class="btn btn-stop">Absent · Red (LED4)</button>
+        <button id="simFillClassBtn" type="button" class="btn btn-sim">Mixed 30-Student Class</button>
         <button id="simClearSeatsBtn" type="button" class="btn btn-stop">Clear Seats</button>
       </div>
 
@@ -837,9 +841,9 @@
           <div class="sub">One seat per student</div>
         </div>
         <div class="metric-box surface">
-          <div class="label"><i data-ic="chart"></i>Avg Fatigue</div>
-          <div class="value" id="pAvgFatigue">0%</div>
-          <div class="sub">Active seats</div>
+          <div class="label"><i data-ic="zap"></i>Avg Class Attention</div>
+          <div class="value" id="pAvgAttention">0%</div>
+          <div class="sub" id="pAvgFatigueSub">Avg fatigue: 0%</div>
         </div>
         <div class="metric-box surface">
           <div class="label"><i data-ic="alert"></i>Tired / Distracted</div>
@@ -848,8 +852,8 @@
         </div>
         <div class="metric-box surface">
           <div class="label"><i data-ic="cpu"></i>ESP32 LED</div>
-          <div class="value" id="pEspLed" style="font-size:1rem;">LED1 · Green</div>
-          <div class="sub">Synced to inspected seat</div>
+          <div class="value" id="pEspLed" style="font-size:1rem;">LED4 · Red</div>
+          <div class="sub" id="pEspLedSub">Synced to class avg attention</div>
         </div>
       </div>
 
@@ -1039,7 +1043,7 @@
       <div class="grid3">
         <div class="panel surface"><div class="panel-head"><h2><i data-ic="target"></i>Attention Mix</h2></div><div class="chart-box"><canvas id="profStateChart"></canvas></div><p class="interp" id="profStateInterp"></p></div>
         <div class="panel surface"><div class="panel-head"><h2><i data-ic="seat"></i>Fatigue by Seat Zone</h2></div><div class="chart-box"><canvas id="profZoneChart"></canvas></div><p class="interp" id="profZoneInterp"></p></div>
-        <div class="panel surface"><div class="panel-head"><h2><i data-ic="grid"></i>Seat Heatmap</h2><span id="heatSrc"></span></div><div class="heat" id="profSeatHeat" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;"></div><p class="interp" id="profHeatInterp"></p></div>
+        <div class="panel surface"><div class="panel-head"><h2><i data-ic="grid"></i>Seat Heatmap</h2><span id="heatSrc"></span></div><div class="heat" id="profSeatHeat" style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;"></div><p class="interp" id="profHeatInterp"></p></div>
       </div>
 
       <div class="panel surface"><div class="panel-head"><h2><i data-ic="sparkles"></i>AI Student &amp; Pair Seating Insights</h2><span>Who gets distracted together vs. alone/front</span></div><div id="profSeatInsights"></div></div>
@@ -1133,7 +1137,13 @@
       }
     ];
 
-    const SEATS = ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4"];
+    const SEATS = [
+      "A1", "A2", "A3", "A4", "A5", "A6",
+      "B1", "B2", "B3", "B4", "B5", "B6",
+      "C1", "C2", "C3", "C4", "C5", "C6",
+      "D1", "D2", "D3", "D4", "D5", "D6",
+      "E1", "E2", "E3", "E4", "E5", "E6"
+    ];
 
     const STATE_CFG = {
       FOCUSED:    { color: "#16a34a", pulse: "rgba(22,163,74,.22)",   led: "LED1 · Green (GPIO 18)",  note: "Focused · Low fatigue" },
@@ -1639,6 +1649,7 @@
         $("profWorkspace").classList.remove("hidden");
         $("profNameDisplay").textContent = currentUser.name;
         renderProfSeats();
+        updateProfMetrics();
         renderLiveClassAiNotification();
         renderProfSyllabusEditor();
         renderProfStudentAnalysis();
@@ -3060,7 +3071,6 @@
       $("insFatigue").textContent = `${s.fatigue}% · ${Number(s.blink ?? 0).toFixed(2)} blinks/s`;
       $("insSpan").textContent = fmtSpan(Number(s.spanSec ?? 120));
       $("insTopic").textContent = `${s.hour || ""} · ${s.topic || ""}`;
-      $("pEspLed").textContent = STATE_CFG[s.state]?.led || "LED1";
 
       const live = peers[id]?.stream;
       if (live) {
@@ -3130,12 +3140,105 @@
       }
     }
 
+    let lastLedPayloadKey = "";
+
+    function computeClassAttentionAndLeds(list) {
+      if (!list.length) {
+        return {
+          avgAttention: 0,
+          avgFatigue: 0,
+          state: "ABSENT",
+          leds: { led1: 0, led2: 0, led3: 0, led4: 1 }
+        };
+      }
+
+      const activeStudents = list.filter(s => s.state !== "ABSENT");
+      if (!activeStudents.length || activeStudents.length < Math.ceil(list.length * 0.25)) {
+        const avgFatigueAll = Math.round(list.reduce((sum, s) => sum + Number(s.fatigue || 95), 0) / list.length);
+        const avgAttAll = Math.max(0, Math.min(100, 100 - avgFatigueAll));
+        return {
+          avgAttention: avgAttAll,
+          avgFatigue: avgFatigueAll,
+          state: "ABSENT",
+          leds: { led1: 0, led2: 0, led3: 0, led4: 1 }
+        };
+      }
+
+      const avgFatigue = Math.round(
+        activeStudents.reduce((sum, s) => sum + Number(s.fatigue || 0), 0) / activeStudents.length
+      );
+      const avgAttention = Math.max(0, Math.min(100, 100 - avgFatigue));
+
+      const counts = { FOCUSED: 0, DISTRACTED: 0, DROWSY: 0 };
+      activeStudents.forEach(s => {
+        if (counts[s.state] !== undefined) counts[s.state]++;
+      });
+
+      let state = "FOCUSED";
+      if (avgAttention >= 70) {
+        state = "FOCUSED";
+      } else if (avgAttention >= 45) {
+        state = counts.DROWSY > counts.DISTRACTED ? "DROWSY" : "DISTRACTED";
+      } else if (avgAttention >= 20) {
+        state = "DROWSY";
+      } else {
+        state = "ABSENT";
+      }
+
+      return {
+        avgAttention,
+        avgFatigue,
+        state,
+        leds: {
+          led1: state === "FOCUSED" ? 1 : 0,
+          led2: state === "DISTRACTED" ? 1 : 0,
+          led3: state === "DROWSY" ? 1 : 0,
+          led4: state === "ABSENT" ? 1 : 0
+        }
+      };
+    }
+
+    async function syncClassAverageLedControl(list) {
+      const { avgAttention, avgFatigue, state, leds } = computeClassAttentionAndLeds(list);
+      if ($("pAvgAttention")) $("pAvgAttention").textContent = `${avgAttention}%`;
+      if ($("pAvgFatigueSub")) $("pAvgFatigueSub").textContent = `Avg fatigue: ${avgFatigue}%`;
+      if ($("pEspLed")) $("pEspLed").textContent = STATE_CFG[state]?.led || "LED4 · Red (GPIO 16)";
+      if ($("pEspLedSub")) {
+        $("pEspLedSub").textContent = list.length
+          ? `Class avg ${avgAttention}% → ${state}`
+          : "No active students → Absent";
+      }
+
+      const root = fbRoot();
+      if (!root || role !== "professor") return;
+
+      const payloadKey = `${leds.led1}${leds.led2}${leds.led3}${leds.led4}-${avgAttention}-${state}`;
+      if (payloadKey === lastLedPayloadKey) return;
+      lastLedPayloadKey = payloadKey;
+
+      try {
+        await fetch(`${root}/LEDControl.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...leds,
+            avgAttention,
+            avgFatigue,
+            activeState: state,
+            connectedCount: list.length,
+            updatedAt: Date.now()
+          })
+        });
+      } catch {
+        lastLedPayloadKey = "";
+      }
+    }
+
     function updateProfMetrics() {
       const list = Object.values(seatsData).filter(Boolean);
       $("pConnected").textContent = list.length;
-      if (!list.length) { $("pAvgFatigue").textContent = "0%"; $("pAlerts").textContent = "0"; return; }
-      $("pAvgFatigue").textContent = `${Math.round(list.reduce((a, b) => a + b.fatigue, 0) / list.length)}%`;
       $("pAlerts").textContent = list.filter(x => x.fatigue >= 60 || x.state === "ABSENT").length;
+      syncClassAverageLedControl(list);
     }
 
     // ==================== SYLLABUS & TIMETABLE ====================
@@ -3241,66 +3344,184 @@
       `).join("") : `<p style="color:var(--text-dim);">No hour notes defined yet for this class.</p>`;
     }
 
-    // ==================== PROFESSOR SIMULATION BUTTONS ====================
-    $("simFillClassBtn").addEventListener("click", () => {
-      const courseIdx = currentUser.courseIdx, c = classes[courseIdx];
+    // ==================== PROFESSOR SIMULATION BUTTONS (4 STATES + 30 SEATS + HISTORY) ====================
+    function simulateClassroomScenario(mode) {
+      const courseIdx = currentUser.courseIdx;
+      const c = classes[courseIdx] || classes[0];
       const base = `${window.location.origin}${window.location.pathname}`;
-      const duration = c.time.includes("13:00") ? 210 : 150, now = Date.now();
+      const duration = c.time.includes("13:00") ? 210 : 150;
+      const now = Date.now();
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+      const startHour = c.time.split(" – ")[0];
+      const hm = startHour.split(":").map(Number);
+
+      // Hourly profile & course base fatigue shift so Historical Data charts also reflect the simulated state
+      const modeProfile = {
+        FOCUSED:    { baseCourseFatigue: 20, simHour: "09:00", trendShift: -18 },
+        DISTRACTED: { baseCourseFatigue: 48, simHour: "14:00", trendShift: 8 },
+        DROWSY:     { baseCourseFatigue: 74, simHour: "15:00", trendShift: 22 },
+        ABSENT:     { baseCourseFatigue: 90, simHour: "15:00", trendShift: 30 },
+        MIXED:      { baseCourseFatigue: 54, simHour: "14:00", trendShift: 0 }
+      }[mode] || { baseCourseFatigue: 34, simHour: startHour, trendShift: 0 };
+
+      classes[courseIdx].baseFatigue = modeProfile.baseCourseFatigue;
+      saveClasses();
+
+      const newPersonalLogs = [];
+
       STUDENT_ROSTER.forEach((st, i) => {
-        const seatId = SEATS[i] || `SIM${i + 1}`;
-        const present = i < SEATS.length;
-        const state = !present ? "ABSENT" : (i % 7 === 0 ? "DROWSY" : i % 4 === 0 ? "DISTRACTED" : "FOCUSED");
-        const fatigue = !present ? 0 : state === "DROWSY" ? 82 : state === "DISTRACTED" ? 63 : 18 + (i % 5) * 5;
-        const connectedMinutes = present ? duration - (i % 6 === 0 ? 12 : i % 5 === 0 ? 25 : 0) : 0;
-        const absentMinutes = Math.max(0, duration - connectedMinutes);
+        const seatId = SEATS[i];
+        let state = "FOCUSED";
+        let fatigue = 18;
+        let blink = 0.22;
+        let spanSec = 480;
+        let awayMinutes = 0;
+
+        if (mode === "FOCUSED") {
+          // ~82% average class attention -> FOCUSED (Green / LED1)
+          state = i % 10 === 9 ? "DISTRACTED" : "FOCUSED";
+          fatigue = state === "DISTRACTED" ? 42 : 14 + (i % 5) * 3;
+          blink = state === "DISTRACTED" ? 0.34 : Number((0.18 + (i % 4) * 0.02).toFixed(2));
+          spanSec = state === "DISTRACTED" ? 210 : 480 + (i % 6) * 25;
+        } else if (mode === "DISTRACTED") {
+          // ~54% average class attention -> DISTRACTED (Yellow / LED2)
+          state = i % 5 === 0 ? "FOCUSED" : (i % 7 === 0 ? "DROWSY" : "DISTRACTED");
+          fatigue = state === "FOCUSED" ? 24 : state === "DROWSY" ? 68 : 46 + (i % 5) * 4;
+          blink = state === "FOCUSED" ? 0.24 : state === "DROWSY" ? 0.65 : Number((0.38 + (i % 4) * 0.03).toFixed(2));
+          spanSec = state === "FOCUSED" ? 340 : state === "DROWSY" ? 110 : 120 + (i % 5) * 15;
+          awayMinutes = state === "DISTRACTED" && i % 3 === 0 ? 12 : 0;
+        } else if (mode === "DROWSY") {
+          // ~30% average class attention -> DROWSY (Blue / LED3)
+          state = i % 6 === 0 ? "DISTRACTED" : "DROWSY";
+          fatigue = state === "DISTRACTED" ? 62 : 70 + (i % 5) * 4;
+          blink = state === "DISTRACTED" ? 0.45 : Number((0.76 + (i % 4) * 0.04).toFixed(2));
+          spanSec = state === "DISTRACTED" ? 130 : 45 + (i % 5) * 12;
+          awayMinutes = i % 5 === 0 ? 8 : 0;
+        } else if (mode === "ABSENT") {
+          // < 20% average class attention / classroom empty or disengaged -> ABSENT (Red / LED4)
+          state = i < 26 ? "ABSENT" : "DROWSY";
+          fatigue = state === "ABSENT" ? 95 : 88;
+          blink = state === "ABSENT" ? 0.0 : 0.90;
+          spanSec = state === "ABSENT" ? 0 : 25;
+          awayMinutes = state === "ABSENT" ? duration : 45;
+        } else {
+          // MIXED 30-student classroom distribution across all 30 seats
+          state = i % 8 === 7 ? "ABSENT" : (i % 6 === 0 ? "DROWSY" : (i % 3 === 0 ? "DISTRACTED" : "FOCUSED"));
+          fatigue = state === "ABSENT" ? 92 : state === "DROWSY" ? 80 : state === "DISTRACTED" ? 58 : 18 + (i % 5) * 4;
+          blink = state === "ABSENT" ? 0 : state === "DROWSY" ? 0.82 : state === "DISTRACTED" ? 0.42 : 0.23;
+          spanSec = state === "ABSENT" ? 0 : state === "DROWSY" ? 70 : state === "DISTRACTED" ? 145 : 460;
+          awayMinutes = state === "ABSENT" ? duration : (i % 6 === 0 ? 12 : 0);
+        }
+
+        // Build 30-day historical dataset aligned with the simulated class state
         const past = [];
         for (let d = 29; d >= 0; d--) {
-          const day = new Date(now - d * 86400000), histState = !present ? "ABSENT" : (d % 9 === 0 ? "DROWSY" : d % 5 === 0 ? "DISTRACTED" : "FOCUSED");
-          const hm = c.time.split(" – ")[0].split(":").map(Number); day.setHours(hm[0], hm[1], 0, 0);
-          past.push({ studentName: st.name, matricula: st.matricula, courseIdx, hour: c.time.split(" – ")[0], date: day.toISOString().slice(0, 10), timestamp: day.getTime(), state: histState, fatigue: histState === "DROWSY" ? 80 : histState === "DISTRACTED" ? 62 : histState === "ABSENT" ? 0 : 22 + (i % 4) * 4, blink: histState === "DROWSY" ? .82 : histState === "DISTRACTED" ? .43 : .24, spanSec: histState === "ABSENT" ? 0 : histState === "DROWSY" ? 70 : histState === "DISTRACTED" ? 145 : 480, attendanceStatus: histState === "ABSENT" ? "Absent" : "Present" });
+          const day = new Date(now - d * 86400000);
+          day.setHours(hm[0] || 9, hm[1] || 0, 0, 0);
+          const dateKey = day.toISOString().slice(0, 10);
+          let histState = state;
+          let histFatigue = fatigue;
+          if (d > 0) {
+            if (mode === "FOCUSED") {
+              histState = (d + i) % 9 === 0 ? "DISTRACTED" : "FOCUSED";
+              histFatigue = histState === "DISTRACTED" ? 44 : 18 + ((d + i) % 5) * 3;
+            } else if (mode === "DISTRACTED") {
+              histState = (d + i) % 4 === 0 ? "FOCUSED" : ((d + i) % 6 === 0 ? "DROWSY" : "DISTRACTED");
+              histFatigue = histState === "FOCUSED" ? 25 : histState === "DROWSY" ? 68 : 48 + ((d + i) % 5) * 3;
+            } else if (mode === "DROWSY") {
+              histState = (d + i) % 5 === 0 ? "DISTRACTED" : "DROWSY";
+              histFatigue = histState === "DISTRACTED" ? 60 : 72 + ((d + i) % 5) * 4;
+            } else if (mode === "ABSENT") {
+              histState = (d + i) % 5 === 0 ? "DROWSY" : "ABSENT";
+              histFatigue = histState === "ABSENT" ? 0 : 86;
+            } else {
+              histState = (d + i) % 10 === 0 ? "ABSENT" : ((d + i) % 7 === 0 ? "DROWSY" : ((d + i) % 4 === 0 ? "DISTRACTED" : "FOCUSED"));
+              histFatigue = histState === "ABSENT" ? 0 : histState === "DROWSY" ? 80 : histState === "DISTRACTED" ? 60 : 22 + ((d + i) % 4) * 4;
+            }
+          }
+          past.push({
+            studentName: st.name,
+            matricula: st.matricula,
+            courseIdx,
+            hour: modeProfile.simHour,
+            date: dateKey,
+            timestamp: d === 0 ? now : day.getTime(),
+            state: histState,
+            fatigue: histState === "ABSENT" ? 0 : histFatigue,
+            blink: histState === "ABSENT" ? 0 : histState === "DROWSY" ? 0.82 : histState === "DISTRACTED" ? 0.43 : 0.24,
+            spanSec: histState === "ABSENT" ? 0 : histState === "DROWSY" ? 70 : histState === "DISTRACTED" ? 145 : 480,
+            attendanceStatus: histState === "ABSENT" && d > 0 ? "Absent" : "Present",
+            awayMinutes: histState === "DISTRACTED" ? 12 : 0
+          });
         }
         simulatedStudentHistory[st.matricula] = past;
-        if (present) {
-          const webVisitHistory = i % 6 === 0 ? [{ kind: "away", page: "Left tracking page", startAt: now - 22 * 60000, endAt: now - 10 * 60000, durationMs: 12 * 60000 }] : [];
-          writeSeat(seatId, { seatId, studentName: st.name, matricula: st.matricula, activeTab: "Live", webTab: `${base}#live`, state, fatigue, blink: state === "DROWSY" ? .82 : state === "DISTRACTED" ? .43 : .24, spanSec: state === "DROWSY" ? 70 : state === "DISTRACTED" ? 145 : 480, hour: c.time.split(" – ")[0], hourBlock: c.time, courseIdx, topic: c.name, snapshot: "", updatedAt: now, attendanceStatus: "Present", connectedMinutes, absentMinutes, blockAwayTotalMs: webVisitHistory.reduce((a, e) => a + e.durationMs, 0), webVisitHistory });
-        }
-      });
-      saveSimulatedHistory();
-      renderProfSeats(); updateProfMetrics(); renderLiveClassAiNotification(); renderProfStudentAnalysis(); renderProfCharts(); renderProfAiFeedback();
-    });
 
-    $("simFatigueWaveBtn").addEventListener("click", () => {
-      Object.keys(seatsData).forEach(id => {
-        if (!seatsData[id]) return;
-        const f = Math.min(96, seatsData[id].fatigue + 22);
-        const st = f >= 78 ? "DROWSY" : "DISTRACTED";
-        writeSeat(id, {
-          ...seatsData[id],
-          fatigue: f,
-          state: st,
-          blink: st === "DROWSY" ? 0.82 : 0.42,
-          spanSec: Math.max(30, Math.round((seatsData[id].spanSec || 120) * 0.65)),
-          hour: "15:00"
+        newPersonalLogs.push({
+          hour: modeProfile.simHour,
+          hourBlock: c.time,
+          courseIdx,
+          courseName: c.name,
+          studentName: st.name,
+          matricula: st.matricula,
+          seatId,
+          timestamp: now - i * 1000,
+          state,
+          fatigue,
+          blink,
+          spanSec
+        });
+
+        const connectedMinutes = state === "ABSENT" ? 0 : Math.max(0, duration - awayMinutes);
+        const absentMinutes = Math.max(0, duration - connectedMinutes);
+        const webVisitHistory = awayMinutes > 0
+          ? [{ kind: "away", page: state === "ABSENT" ? "Student absent / away from seat" : "Left tracking page", startAt: now - awayMinutes * 60000, endAt: now, durationMs: awayMinutes * 60000 }]
+          : [];
+
+        writeSeat(seatId, {
+          seatId,
+          studentName: st.name,
+          matricula: st.matricula,
+          activeTab: state === "ABSENT" ? "Away" : "Live",
+          webTab: `${base}#live`,
+          state,
+          fatigue,
+          blink,
+          spanSec,
+          hour: modeProfile.simHour,
+          hourBlock: c.time,
+          courseIdx,
+          topic: c.name,
+          snapshot: "",
+          updatedAt: now,
+          attendanceStatus: state === "ABSENT" ? "Absent" : "Present",
+          connectedMinutes,
+          absentMinutes,
+          blockAwayTotalMs: awayMinutes * 60000,
+          webVisitHistory
         });
       });
-      Object.values(seatsData).forEach(stu => {
-        if (!stu?.matricula || !simulatedStudentHistory[stu.matricula]?.length) return;
-        const last = simulatedStudentHistory[stu.matricula].at(-1);
-        last.fatigue = Number(stu.fatigue || last.fatigue);
-        last.state = stu.state || last.state;
-        last.blink = Number(stu.blink || last.blink);
-        last.spanSec = Number(stu.spanSec || last.spanSec);
-        last.timestamp = Date.now();
-      });
+
+      personalLogs = [...newPersonalLogs, ...personalLogs].slice(0, 120);
       saveSimulatedHistory();
+
+      if (!inspectedSeat || !seatsData[inspectedSeat]) {
+        inspectedSeat = "A1";
+      }
+
       renderProfSeats();
       updateProfMetrics();
       renderLiveClassAiNotification();
-      renderProfStudentAnalysis();
       if (inspectedSeat) renderInspector(inspectedSeat);
+      renderProfStudentAnalysis();
       renderProfCharts();
       renderProfAiFeedback();
-    });
+    }
+
+    $("simClassFocusedBtn").addEventListener("click", () => simulateClassroomScenario("FOCUSED"));
+    $("simClassDistractedBtn").addEventListener("click", () => simulateClassroomScenario("DISTRACTED"));
+    $("simClassDrowsyBtn").addEventListener("click", () => simulateClassroomScenario("DROWSY"));
+    $("simClassAbsentBtn").addEventListener("click", () => simulateClassroomScenario("ABSENT"));
+    $("simFillClassBtn").addEventListener("click", () => simulateClassroomScenario("MIXED"));
 
     $("simClearSeatsBtn").addEventListener("click", async () => {
       seatsData = {}; inspectedSeat = null;
@@ -3314,7 +3535,13 @@
     });
 
     // ==================== SEATING & STUDENT/PAIR ANALYTICS ====================
-    const DEMO_SEATS = { A1:18, A2:22, A3:30, A4:28, B1:35, B2:52, B3:48, B4:40, C1:77, C2:66, C3:71, C4:62 };
+    const DEMO_SEATS = {
+      A1:16, A2:19, A3:22, A4:21, A5:25, A6:28,
+      B1:27, B2:31, B3:34, B4:32, B5:38, B6:41,
+      C1:42, C2:46, C3:49, C4:45, C5:53, C6:56,
+      D1:55, D2:61, D3:58, D4:64, D5:68, D6:71,
+      E1:69, E2:74, E3:72, E4:78, E5:82, E6:85
+    };
 
     function seatStats(courseFilterVal = "all") {
       const allLive = Object.values(seatsData).filter(Boolean);
@@ -3329,7 +3556,7 @@
       }
 
       if (courseFilterVal === "all") {
-        return { m: DEMO_SEATS, st: { FOCUSED: 5, DROWSY: 3, DISTRACTED: 3, ABSENT: 1 }, live: false };
+        return { m: DEMO_SEATS, st: { FOCUSED: 14, DROWSY: 6, DISTRACTED: 8, ABSENT: 2 }, live: false };
       }
 
       const c = classes[Number(courseFilterVal)] || classes[0];
@@ -3337,14 +3564,20 @@
       const m = {};
       SEATS.forEach(id => { m[id] = Math.max(10, Math.min(96, DEMO_SEATS[id] + delta)); });
       const st = c.baseFatigue >= 60
-        ? { FOCUSED: 3, DROWSY: 4, DISTRACTED: 4, ABSENT: 1 }
-        : { FOCUSED: 8, DROWSY: 1, DISTRACTED: 2, ABSENT: 1 };
+        ? { FOCUSED: 9, DROWSY: 9, DISTRACTED: 10, ABSENT: 2 }
+        : { FOCUSED: 21, DROWSY: 3, DISTRACTED: 5, ABSENT: 1 };
       return { m, st, live: false };
     }
 
     function zoneAvgs(courseFilterVal = "all") {
       const { m } = seatStats(courseFilterVal), g = f => avg(SEATS.filter(f).map(x => m[x]).filter(v => v != null));
-      return { A: g(x => x[0] === "A"), B: g(x => x[0] === "B"), C: g(x => x[0] === "C"), edge: g(x => "14".includes(x[1])), mid: g(x => "23".includes(x[1])) };
+      return {
+        A: g(x => x[0] === "A"),
+        B: g(x => x[0] === "B"),
+        C: g(x => x[0] === "C" || x[0] === "D" || x[0] === "E"),
+        edge: g(x => "16".includes(x[1])),
+        mid: g(x => "2345".includes(x[1]))
+      };
     }
 
     function studentAndPairInsights(courseFilterVal = "all") {
@@ -3390,11 +3623,29 @@
       const hourLabels = isGeneral
         ? ["09:00","10:00","11:00","13:00","14:00","15:00","16:00"]
         : (selectedClass.slot === "am" ? ["09:00", "09:45", "10:30", "11:15"] : ["13:00", "14:00", "15:00", "16:00"]);
+      const activeSeatsList = Object.values(seatsData).filter(Boolean);
+      const liveClassFatigue = activeSeatsList.length
+        ? avg(activeSeatsList.map(s => Number(s.fatigue || 0)))
+        : null;
+      const effectiveBase = liveClassFatigue !== null && (!selectedClass || Number(selectedClass.id.slice(1)) === currentUser.courseIdx)
+        ? liveClassFatigue
+        : (selectedClass ? selectedClass.baseFatigue : 46);
+
       const hourData = isGeneral
-        ? [22,30,39,48,66,76,70]
+        ? (liveClassFatigue !== null
+            ? [
+                Math.max(10, Math.round(liveClassFatigue * 0.55)),
+                Math.max(12, Math.round(liveClassFatigue * 0.70)),
+                Math.max(15, Math.round(liveClassFatigue * 0.85)),
+                Math.min(95, Math.round(liveClassFatigue * 0.95)),
+                Math.min(98, Math.round(liveClassFatigue * 1.08)),
+                Math.min(98, Math.round(liveClassFatigue * 1.15)),
+                Math.min(96, Math.round(liveClassFatigue * 1.05))
+              ]
+            : [22,30,39,48,66,76,70])
         : (selectedClass.slot === "am"
-            ? [Math.max(12, selectedClass.baseFatigue - 10), selectedClass.baseFatigue - 3, selectedClass.baseFatigue + 4, selectedClass.baseFatigue + 8]
-            : [Math.max(25, selectedClass.baseFatigue - 16), selectedClass.baseFatigue - 4, Math.min(94, selectedClass.baseFatigue + 9), Math.min(92, selectedClass.baseFatigue + 5)]);
+            ? [Math.max(10, effectiveBase - 10), Math.max(12, effectiveBase - 3), Math.min(96, effectiveBase + 4), Math.min(98, effectiveBase + 8)]
+            : [Math.max(15, effectiveBase - 14), Math.max(18, effectiveBase - 4), Math.min(98, effectiveBase + 9), Math.min(96, effectiveBase + 5)]);
 
       mkChart("profHourChart", {
         type: "line",

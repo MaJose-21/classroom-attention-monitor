@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="att-platform" content="1" />
   <title>Cognitive Fatigue & Classroom Analytics · IoT Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700;900&display=swap" rel="stylesheet">
@@ -654,6 +655,7 @@
               <span><strong>Active Page URL:</strong></span>
               <code id="stuAutoUrlDisplay">Detecting...</code>
             </div>
+            <div id="stuTrackerStatus" style="font-size:.74rem;color:var(--text-dim);margin:4px 0;"></div>
             <div class="url-sync-row">
               <input id="stuCustomUrlInput" type="url" placeholder="Visiting an external site/doc? Paste or sync exact URL here..." />
               <button id="stuSetUrlBtn" type="button" class="btn btn-accent" style="padding:5px 10px;font-size:.76rem;">Sync URL</button>
@@ -1281,6 +1283,65 @@
       }
     });
 
+    // ---- Real-time active-page tracking ----
+    // A web page cannot read other tabs' URLs, so the companion extension (att-tab-tracker)
+    // reports the active tab to this page via window.postMessage; this page relays it to the professor.
+    // Without the extension we fall back to "student left the platform tab" (Page Visibility / focus).
+    let trackerOn = false, trackerState = "platform", trackerTitle = "", trackerSince = Date.now(), trackerLastMsg = 0;
+    let pageAway = false, pageAwaySince = 0;
+
+    function webStateNow() {
+      if (trackerOn) return trackerState;
+      return pageAway ? "away" : "platform";
+    }
+    function trackFields() {
+      const st = webStateNow();
+      return {
+        webState: st,
+        webTitle: st === "external" ? trackerTitle : "",
+        webTabAt: trackerOn ? trackerSince : (pageAway ? pageAwaySince : trackerSince),
+        tracker: trackerOn
+      };
+    }
+    function setTrackerStatus() {
+      const el = $("stuTrackerStatus");
+      if (!el) return;
+      el.textContent = trackerOn
+        ? "● Tab tracker connected — your teacher can see the page you are viewing while you are in class."
+        : "○ Tab tracker not detected — install the extension to share the page you are on. Your teacher can only see when you leave this tab.";
+      el.style.color = trackerOn ? "var(--st-focused)" : "var(--text-dim)";
+    }
+
+    window.addEventListener("message", (e) => {
+      const d = e.data;
+      if (e.source !== window || !d || d.source !== "att-tracker") return;
+      trackerLastMsg = Date.now();
+      if (d.type === "hello") { trackerOn = true; setTrackerStatus(); return; }
+      if (d.type !== "tab") return;
+      const wasOn = trackerOn; trackerOn = true;
+      let st, url = "";
+      if (d.focused === false) st = "outside";
+      else if (d.onPlatform) st = "platform";
+      else { st = "external"; url = String(d.url || ""); }
+      if (st !== trackerState || url !== externalPageUrl) trackerSince = Date.now();
+      trackerState = st; trackerTitle = st === "external" ? String(d.title || "").slice(0, 120) : "";
+      externalPageUrl = url;
+      if (st !== "external") { try { localStorage.removeItem("att_active_external_url"); } catch {} activeResourceUrl = null; }
+      if (!wasOn) setTrackerStatus();
+      refreshAutoUrlContext();
+    });
+
+    function updateAway() {
+      if (trackerOn || role !== "student") return;
+      const a = document.hidden || !document.hasFocus();
+      if (a === pageAway) return;
+      pageAway = a; pageAwaySince = a ? Date.now() : 0;
+      refreshAutoUrlContext();
+    }
+    document.addEventListener("visibilitychange", updateAway);
+    window.addEventListener("blur", updateAway);
+    window.addEventListener("focus", updateAway);
+
     window.addEventListener("hashchange", () => {
       if (!externalPageUrl) {
         activeResourceUrl = null;
@@ -1474,6 +1535,7 @@
         $("stuNameDisplay").textContent = currentUser.name;
         $("stuActiveCourseSub").textContent = classes[currentUser.courseIdx].name;
         $("stuAutoUrlDisplay").textContent = autoCapturedUrl;
+        setTrackerStatus();
         $("stuBlinkVal").textContent = formatBlinkDisplay();
         $("stuBlinkSub").textContent = `Avg blinks per second · ${currentFatiguePct}% fatigue`;
         renderStudentSeats();
@@ -1511,6 +1573,7 @@
     }
 
     async function writeSeat(seatId, payload) {
+      if (payload && role === "student" && seatId === currentUser.seatId) Object.assign(payload, trackFields());
       if (payload === null) {
         delete seatsData[seatId];
       } else {
@@ -1537,6 +1600,7 @@
     function startPolling() {
       if (pollTimer) clearInterval(pollTimer);
       const poll = async () => {
+        if (role === "student" && trackerOn && Date.now() - trackerLastMsg > 45000) { trackerOn = false; trackerState = "platform"; externalPageUrl = ""; setTrackerStatus(); }
         if (role === "student" && isTracking) {
           updateAvgBlinksPerSec(Date.now());
           $("stuBlinkVal").textContent = formatBlinkDisplay();
@@ -2269,6 +2333,29 @@
     $("refreshStuAiBtn").addEventListener("click", renderStudentAiReview);
 
     // ==================== PROFESSOR SEATING, LIVE AI NOTIFICATION & INSPECTOR ====================
+    const escHtml = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const OFFTASK = /(^|\.)(youtube\.com|youtu\.be|netflix\.com|tiktok\.com|instagram\.com|facebook\.com|twitter\.com|x\.com|reddit\.com|twitch\.tv|bilibili\.com|steampowered\.com|discord\.com|9gag\.com|disneyplus\.com)$/i;
+    function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } }
+    function sinceTxt(ts) {
+      if (!ts) return "";
+      const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+      return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`;
+    }
+    // Returns {short, html, flag} describing what the student is looking at right now.
+    function webStatus(s) {
+      const st = s.webState || "platform", since = sinceTxt(s.webTabAt);
+      if (st === "external") {
+        const host = hostOf(s.webTab), off = OFFTASK.test(host), safe = /^https?:\/\//i.test(s.webTab || "");
+        const link = safe ? `<a href="${escHtml(s.webTab)}" target="_blank" rel="noopener noreferrer">${escHtml(s.webTab)}</a>` : escHtml(s.webTab);
+        return { short: host || "External page", flag: off ? "off" : "ext",
+          html: `${off ? '<span class="pill" style="color:var(--st-absent);margin-right:6px;">Likely off-task</span>' : '<span class="pill" style="color:var(--st-distracted);margin-right:6px;">Other site</span>'}<strong>${escHtml(s.webTitle || host)}</strong><br>${link}<br><small>On this page for ${since} · live</small>` };
+      }
+      if (st === "outside") return { short: "Outside browser", flag: "off", html: `<span class="pill" style="color:var(--st-absent);">Not in the browser</span> <small>for ${since} (another app/window)</small>` };
+      if (st === "away") return { short: "Left platform", flag: "ext", html: `<span class="pill" style="color:var(--st-distracted);">Left the platform tab</span> <small>for ${since} · exact page unknown (student has no tab tracker)</small>` };
+      const u = (s.webTab || "").trim();
+      return { short: "", flag: "", html: `<span class="pill" style="color:var(--st-focused);">On platform</span>${u ? `<br><small>${escHtml(u)}</small>` : ""}` };
+    }
+
     function renderProfSeats() {
       renderWall();
       const grid = $("profSeatGrid");
@@ -2282,7 +2369,7 @@
             <div class="seat-id">${ic("seat")}${id}</div>
             <div class="seat-student">${s ? s.studentName : "Empty"}</div>
             <div class="seat-stat" style="color:${color};">${s ? `${s.state} · ${s.fatigue}%` : "—"}</div>
-            <div class="seat-tab-mini">${s ? (s.activeTab || "Live") : ""}</div>
+            <div class="seat-tab-mini" ${s && webStatus(s).flag === "off" ? 'style="color:var(--st-absent);font-weight:700;"' : ""}>${s ? (webStatus(s).short || s.activeTab || "Live") : ""}</div>
           </div>
         `;
       }).join("");
@@ -2316,13 +2403,7 @@
       }
 
       $("insStudentTab").textContent = s.activeTab || "Live";
-      const exactUrl = (s.webTab || "").trim();
-      const webTabEl = $("insStudentWebTab");
-      if (exactUrl) {
-        webTabEl.innerHTML = `<a href="${exactUrl}" target="_blank" rel="noopener noreferrer">${exactUrl}</a>`;
-      } else {
-        webTabEl.textContent = "Not reported yet";
-      }
+      $("insStudentWebTab").innerHTML = webStatus(s).html;
 
       $("insName").textContent = s.studentName;
       $("insState").innerHTML = `<span class="pill" style="color:${STATE_CFG[s.state]?.color};">${s.state}</span>`;
@@ -2518,8 +2599,8 @@
         { seatId: "A1", studentName: "Maya Lin", activeTab: "Live", webTab: `${base}#live`, state: "FOCUSED", fatigue: 18, blink: 0.24, spanSec: 510, hour: "09:00" },
         { seatId: "A3", studentName: "Carlos Ruiz", activeTab: "Schedule", webTab: `${base}#schedule`, state: "DISTRACTED", fatigue: 62, blink: 0.38, spanSec: 140, hour: "14:00" },
         { seatId: "B2", studentName: "Wei-Ting Wu", activeTab: "AI Review", webTab: `${base}#PVD_Stress_Guide.pdf`, state: "DROWSY", fatigue: 84, blink: 0.86, spanSec: 70, hour: "15:00" },
-        { seatId: "C3", studentName: "Ericka", activeTab: "Live", webTab: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", state: "DISTRACTED", fatigue: 71, blink: 0.44, spanSec: 95, hour: "14:00" },
-        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: `${base}#history`, state: "DISTRACTED", fatigue: 69, blink: 0.41, spanSec: 105, hour: "14:00" },
+        { seatId: "C3", studentName: "Ericka", activeTab: "Live", webTab: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", webState: "external", webTitle: "YouTube – Music Video", webTabAt: Date.now() - 134000, tracker: true, state: "DISTRACTED", fatigue: 71, blink: 0.44, spanSec: 95, hour: "14:00" },
+        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: `${base}#history`, webState: "away", webTabAt: Date.now() - 48000, state: "DISTRACTED", fatigue: 69, blink: 0.41, spanSec: 105, hour: "14:00" },
         { seatId: "B4", studentName: "Hannah Park", activeTab: "Live", webTab: `${base}#live`, state: "ABSENT", fatigue: 95, blink: 0.0, spanSec: 0, hour: "15:00" }
       ];
       sample.forEach(s => writeSeat(s.seatId, { ...s, hourBlock: c.time, courseIdx: currentUser.courseIdx, topic: c.name, snapshot: "", updatedAt: Date.now() }));
@@ -2747,7 +2828,7 @@
     function renderProfAiFeedback() {
       const active = Object.values(seatsData).filter(Boolean);
       const st = active.filter(s => s.fatigue >= 60 || s.state === "ABSENT");
-      let h = aiCard("alert", "var(--st-absent)", "Students struggling right now", st.length ? st.map(s => `${s.studentName} (Seat ${s.seatId}, ${s.fatigue}% ${s.state}, Tab: ${s.activeTab || "Live"})`).join(" · ") : "No active high-fatigue students right now.", `${st.length} flagged`);
+      let h = aiCard("alert", "var(--st-absent)", "Students struggling right now", st.length ? st.map(s => `${s.studentName} (Seat ${s.seatId}, ${s.fatigue}% ${s.state}, Now: ${webStatus(s).short || s.activeTab || "Live"})`).join(" · ") : "No active high-fatigue students right now.", `${st.length} flagged`);
       h += studentAndPairInsights("all").map(x => aiCard(x.i, x.k, x.t, x.b)).join("");
       [...classes].sort((a, b) => b.baseFatigue - a.baseFatigue).slice(0, 2).forEach(c => {
         const e = Object.entries(c.hourNotes || {}), [hr, info] = e.find(([k]) => k === "14:00") || e[e.length - 1] || ["", {}];

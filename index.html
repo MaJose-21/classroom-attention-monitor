@@ -201,7 +201,7 @@
       align-items: center;
       justify-content: space-between;
       padding: 14px 18px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
       border-left: 4px solid var(--accent-slate);
     }
     .filter-controls {
@@ -393,13 +393,6 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    .student-tab-row a {
-      color: var(--accent-slate);
-      font-weight: 700;
-      font-size: .78rem;
-      word-break: break-all;
-      text-decoration: underline;
-    }
 
     .video-frame { position: relative; aspect-ratio: 4/3; background: #0b0f13; border-radius: 6px; overflow: hidden; }
     .video-frame video, .video-frame canvas, .video-frame img {
@@ -476,7 +469,6 @@
       background: var(--bg-canvas);
       margin-bottom: 10px;
     }
-    .hour-card.struggle { border-left-color: var(--st-absent); background: color-mix(in srgb, var(--st-absent) 7%, var(--bg-surface)); }
 
     .ai-card { display:flex; gap:12px; padding:14px 16px; margin-bottom:10px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-surface); }
     .ai-ic { flex:none; width:38px; height:38px; border-radius:50%; display:grid; place-items:center; color:var(--k); background:color-mix(in srgb,var(--k) 14%,var(--bg-surface)); }
@@ -636,7 +628,6 @@
               <code id="stuAutoUrlDisplay">Detecting...</code>
             </div>
             <div id="stuTrackerStatus" style="font-size:.74rem;color:var(--text-dim);margin:4px 0;"></div>
-
           </div>
         </div>
 
@@ -957,35 +948,56 @@
       </div>
     </section>
 
-    <!-- PROF TAB: INDIVIDUAL STUDENT ANALYSIS & WEB HISTORY -->
+    <!-- PROF TAB: INDIVIDUAL STUDENT ANALYSIS (WHOLE-TAB TIMEFRAME + ABSENT DAYS + SYNCED SIMULATION) -->
     <section id="profStudentTab" class="app-view">
+      <div class="filter-bar surface">
+        <div>
+          <strong style="font-size:.95rem;"><i data-ic="users"></i>Individual Student Analysis Scope: <span id="profStudentPeriodLabel" style="color:var(--accent-slate);">Daily (Real-Time)</span></strong>
+          <div style="font-size:.8rem;color:var(--text-dim);">Filter the entire tab by Daily real-time, Weekly (7 days), or Monthly (30 days), including absent days and averages.</div>
+        </div>
+        <div class="filter-controls">
+          <div class="subview-bar" role="group" aria-label="Whole-tab analysis timeframe">
+            <button type="button" class="btn subview-btn active" data-student-period="daily">Daily Real-Time</button>
+            <button type="button" class="btn subview-btn" data-student-period="weekly">Weekly</button>
+            <button type="button" class="btn subview-btn" data-student-period="monthly">Monthly</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sim-toolbar surface">
+        <strong>Simulate Selected Student (Syncs All Tabs):</strong>
+        <button type="button" class="btn btn-sim" id="simStuFocusedBtn">Focused · Green</button>
+        <button type="button" class="btn btn-sim" id="simStuDistractedBtn">Distracted · Yellow</button>
+        <button type="button" class="btn btn-sim" id="simStuDrowsyBtn">Drowsy · Blue</button>
+        <button type="button" class="btn btn-stop" id="simStuAbsentBtn">Absent Day · Red</button>
+        <button type="button" class="btn" id="simStuResetBtn">Reset Student</button>
+      </div>
+
       <div class="panel surface">
         <div class="panel-head">
-          <h2><i data-ic="users"></i>Individual Student Analysis</h2>
+          <h2><i data-ic="users"></i>Individual Student Profile &amp; Metrics</h2>
           <span>Choose any registered student, including students who have not connected.</span>
         </div>
-        <div class="field" style="max-width:420px;">
+        <div class="field" style="max-width:460px;">
           <label for="profStudentFilter">Select student</label>
           <select id="profStudentFilter"><option value="">Select a student…</option></select>
         </div>
         <div id="profStudentSummary"><p class="hint">Select a student to view their analysis.</p></div>
-        <div id="profStudentAttendance" class="panel surface" style="margin:12px 0;"><p class="hint">Attendance and absence details will appear when a student is selected.</p></div>
+        <div id="profStudentAttendance" class="panel surface" style="margin:12px 0;"><p class="hint">Attendance and absent-day details will appear when a student is selected.</p></div>
+
         <div class="panel surface" style="margin:14px 0;">
-          <div class="panel-head"><h2><i data-ic="activity"></i>Attention State During the Day</h2><span id="profAttentionScope">Select a student to view their class timeline</span></div>
-          <div class="subview-bar" role="group" aria-label="Attention timeline range" style="margin-bottom:12px;">
-            <button type="button" class="btn subview-btn active" data-attention-range="daily">Daily</button>
-            <button type="button" class="btn subview-btn" data-attention-range="weekly">Weekly</button>
-            <button type="button" class="btn subview-btn" data-attention-range="monthly">Monthly</button>
-          </div>
+          <div class="panel-head"><h2><i data-ic="live"></i>Attention &amp; Absence Timeline</h2><span id="profAttentionScope">Select a student to view their timeline</span></div>
           <div class="chart-box"><canvas id="profStudentAttentionTimeline"></canvas></div>
-          <p class="interp" id="profStudentAttentionInterp">Attention states are plotted against the selected class schedule.</p>
+          <p class="interp" id="profStudentAttentionInterp">Attention states and absent days are plotted against the selected timeframe and class schedule.</p>
         </div>
+
         <div class="grid2" id="profStudentCharts" style="display:none;">
-          <div class="panel surface"><div class="panel-head"><h2>Fatigue &amp; Attention</h2></div><div class="chart-box"><canvas id="profStudentFatigueChart"></canvas></div></div>
-          <div class="panel surface"><div class="panel-head"><h2>Blinking &amp; Focus Duration</h2></div><div class="chart-box"><canvas id="profStudentBlinkChart"></canvas></div></div>
+          <div class="panel surface"><div class="panel-head"><h2>Fatigue &amp; Attention Average</h2><span id="profStuFatigueChartScope">Daily</span></div><div class="chart-box"><canvas id="profStudentFatigueChart"></canvas></div></div>
+          <div class="panel surface"><div class="panel-head"><h2>Blinking &amp; Focus Duration Average</h2><span id="profStuBlinkChartScope">Daily</span></div><div class="chart-box"><canvas id="profStudentBlinkChart"></canvas></div></div>
         </div>
+
         <div class="panel surface" style="margin-top:16px;">
-          <div class="panel-head"><h2><i data-ic="history"></i>Visited Pages &amp; Time Away History</h2><span>Recorded during the current class block</span></div>
+          <div class="panel-head"><h2><i data-ic="history"></i>Visited Pages, Time Away &amp; Absent Days</h2><span id="profStuWebScope">Recorded in selected period</span></div>
           <div class="table-scroll">
             <table>
               <thead><tr><th>Event</th><th>Page / Status</th><th>Started</th><th>Ended</th><th>Duration</th></tr></thead>
@@ -1196,6 +1208,7 @@
       return new Chart(el, cfg);
     }
     const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0;
+    const avgFloat = (a, digits = 2) => a.length ? Number((a.reduce((x, y) => x + y, 0) / a.length).toFixed(digits)) : 0;
     const fmtSpan = sec => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
     const aiCard = (i, k, t, b, tag) => `<div class="ai-card" style="--k:${k}"><div class="ai-ic">${ic(i)}</div><div><h3>${t}${tag ? ` <span class="tag" style="background:${k}">${tag}</span>` : ""}</h3><p>${b}</p></div></div>`;
 
@@ -1225,7 +1238,6 @@
     let activeResourceUrl = null;
     let externalPageUrl = "";
 
-    // Blinking per-second live tracking state
     const blinkTimestamps = [];
     let eyeClosedNow = false;
     let trackingStartMs = null;
@@ -1283,7 +1295,7 @@
       { hour: "15:00", hourBlock: "13:00 – 16:30", courseIdx: 8, courseName: "Semiconductor Thin Film Technology", state: "DROWSY", fatigue: 84, blink: 0.85, spanSec: 65 }
     ];
     let inspectedSeat = null;
-    let profAttentionRange = "daily";
+    let profStudentPeriod = "daily"; // Whole-tab period: "daily" | "weekly" | "monthly"
     let pollTimer = null;
     let attentionSpanSec = 180;
     let calYear = new Date().getFullYear();
@@ -1303,7 +1315,6 @@
       }
     }
 
-    // Listen for cross-tab / extension URL updates if available
     try {
       const bc = new BroadcastChannel("att_url_tracker");
       bc.onmessage = (ev) => {
@@ -1321,10 +1332,6 @@
       }
     });
 
-    // ---- Real-time active-page tracking ----
-    // A web page cannot read other tabs' URLs, so the companion extension (att-tab-tracker)
-    // reports the active tab to this page via window.postMessage; this page relays it to the professor.
-    // Without the extension we fall back to "student left the platform tab" (Page Visibility / focus).
     let trackerOn = false, trackerState = "platform", trackerTitle = "", trackerSince = Date.now(), trackerLastMsg = 0;
     let pageAway = false, pageAwaySince = 0;
     let webVisitHistory = [];
@@ -1509,6 +1516,7 @@
       $("themeLbl").textContent = next === "dark" ? "Light" : "Dark";
       try { localStorage.setItem("att_theme", next); } catch {}
       if (role === "student" && $("stuAnalysisTab").classList.contains("active")) renderStudentAiReview();
+      if (role === "professor" && $("profStudentTab").classList.contains("active")) renderProfStudentAnalysis();
       if (role === "professor" && $("profHistoryTab").classList.contains("active")) renderProfCharts();
       if (role === "professor" && $("profLiveTab").classList.contains("active")) renderLiveClassAiNotification();
     });
@@ -1633,6 +1641,7 @@
         renderProfSeats();
         renderLiveClassAiNotification();
         renderProfSyllabusEditor();
+        renderProfStudentAnalysis();
         renderProfCharts();
         renderProfAiFeedback();
       }
@@ -1720,6 +1729,7 @@
               updateProfMetrics();
               renderLiveClassAiNotification();
               if (inspectedSeat) renderInspector(inspectedSeat);
+              if ($("profStudentTab").classList.contains("active")) renderProfStudentAnalysis();
             }
           }
         } catch {}
@@ -1811,6 +1821,7 @@
         courseIdx: currentUser.courseIdx,
         courseName: c.name,
         studentName: currentUser.name,
+        matricula: currentUser.matricula,
         seatId: currentUser.seatId,
         timestamp: Date.now(),
         state,
@@ -1823,6 +1834,7 @@
         writeSeat(currentUser.seatId, {
           seatId: currentUser.seatId,
           studentName: currentUser.name,
+          matricula: currentUser.matricula,
           activeTab: currentStudentTab,
           webTab: autoCapturedUrl,
           state,
@@ -2027,6 +2039,7 @@
             courseIdx: currentUser.courseIdx,
             courseName: c.name,
             studentName: currentUser.name,
+            matricula: currentUser.matricula,
             seatId: currentUser.seatId,
             timestamp: nowWallMs,
             state,
@@ -2040,6 +2053,7 @@
             writeSeat(currentUser.seatId, {
               seatId: currentUser.seatId,
               studentName: currentUser.name,
+              matricula: currentUser.matricula,
               activeTab: currentStudentTab,
               webTab: autoCapturedUrl,
               state,
@@ -2440,7 +2454,6 @@
       const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
       return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`;
     }
-    // Returns {short, html, flag} describing what the student is looking at right now.
     function webStatus(s) {
       const st = s.webState || "platform", since = sinceTxt(s.webTabAt);
       if (st === "external") {
@@ -2482,7 +2495,6 @@
 
     function renderInspectedWebHistory(s) {
       const history = Array.isArray(s.webVisitHistory) ? s.webVisitHistory : [];
-      const awayEvents = history.filter(e => e.kind === "away" || e.kind === "outside");
       const openAway = s.openAwayEvent;
       const total = Number(s.blockAwayTotalMs || 0) + (openAway ? Date.now() - openAway.startAt : 0);
       $("insAwayTotal").textContent = `Total: ${elapsedLabel(total)}${openAway ? " · currently away" : ""}`;
@@ -2502,56 +2514,237 @@
       $("insStudentWebTab").setAttribute("aria-expanded", String(!panel.classList.contains("hidden")));
     });
 
-    function renderStudentAttentionTimeline(student, studentId, logs) {
-      const now = new Date();
-      const range = profAttentionRange;
-      const days = range === "daily" ? 1 : range === "weekly" ? 7 : 30;
-      const start = new Date(now);
-      start.setHours(0,0,0,0);
-      start.setDate(start.getDate() - (days - 1));
-      const courseIdx = Number(student.courseIdx);
-      const classLogs = logs.filter(l => Number(l.courseIdx) === courseIdx &&
-        (l.studentName === student.studentName || String(l.seatId || "") === String(studentId)));
-      const points = classLogs.map((l,i) => {
-        let t = Number(l.timestamp || l.recordedAt || 0);
-        if (!t) {
-          const hhmm = String(l.hour || "09:00").match(/^(\d{1,2}):(\d{2})$/);
-          const d = new Date(now); d.setHours(hhmm ? Number(hhmm[1]) : 9, hhmm ? Number(hhmm[2]) : 0, 0, 0);
-          t = d.getTime();
-        }
-        return {...l, _time:t};
-      }).filter(l => l._time >= start.getTime() && l._time <= now.getTime())
-        .sort((a,b) => a._time-b._time);
-      if (!points.length && student.state) {
-        const latest = Number(student.updatedAt || Date.now());
-        if (latest >= start.getTime() && latest <= now.getTime()) points.push({...student, timestamp:latest, _time:latest});
-      }
-      const stateValue = { FOCUSED: 3, DISTRACTED: 2, DROWSY: 1, AWAY: 0, OUTSIDE: 0 };
-      const labels = points.map(l => {
-        const d = new Date(l._time);
-        return range === "daily" ? d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) :
-          `${d.toLocaleDateString([], {month:"short",day:"numeric"})} ${d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`;
-      });
-      const values = points.map(l => stateValue[String(l.state || "").toUpperCase()] ?? 1);
-      const className = classes[courseIdx]?.name || student.topic || "Assigned class";
-      const classTime = classes[courseIdx]?.time || student.hourBlock || "Class schedule unavailable";
-      $("profAttentionScope").textContent = `${className} · ${classTime} · ${range === "daily" ? "Today" : range === "weekly" ? "Last 7 days" : "Last 30 days"}`;
-      const canvas = $("profStudentAttentionTimeline");
-      if (canvas && window.Chart) {
-        if (canvas._attentionChart) canvas._attentionChart.destroy();
-        canvas._attentionChart = new Chart(canvas.getContext("2d"), {
-          type:"line",
-          data:{labels, datasets:[{label:"Attention state",data:values,stepped:true,tension:0,fill:false,borderColor:"#2563eb",backgroundColor:"#2563eb",pointRadius:4,pointHoverRadius:6}]},
-          options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},scales:{y:{min:0,max:3,ticks:{stepSize:1,callback:v=>({0:"Away",1:"Drowsy",2:"Distracted",3:"Focused"}[v] || "")},title:{display:true,text:"Attention state"}},x:{title:{display:true,text:range === "daily" ? "Time during class day" : "Date and time"}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>` ${points[ctx.dataIndex]?.state || "Unknown"} · Fatigue ${points[ctx.dataIndex]?.fatigue ?? "—"}%`}}}}
+    // ==================== WHOLE-TAB INDIVIDUAL STUDENT ANALYSIS ====================
+    function ensureSimulatedStudentHistory(st, courseIdx) {
+      if (simulatedStudentHistory[st.matricula]?.length) return simulatedStudentHistory[st.matricula];
+      const c = classes[courseIdx] || classes[0];
+      const idx = STUDENT_ROSTER.findIndex(x => x.matricula === st.matricula);
+      const now = Date.now();
+      const baseHour = c.time.split(" – ")[0];
+      const hm = baseHour.split(":").map(Number);
+      const entries = [];
+      for (let d = 29; d >= 0; d--) {
+        const day = new Date(now - d * 86400000);
+        day.setHours(hm[0] || 9, hm[1] || 0, 0, 0);
+        const dateKey = day.toISOString().slice(0, 10);
+        const isAbsentDay = ((d + idx) % 11 === 0) || (idx >= 24 && d % 5 === 0);
+        const state = isAbsentDay ? "ABSENT" : ((d + idx) % 7 === 0 ? "DROWSY" : (d + idx) % 4 === 0 ? "DISTRACTED" : "FOCUSED");
+        const fatigue = state === "ABSENT" ? 0 : state === "DROWSY" ? 81 : state === "DISTRACTED" ? 64 : 18 + ((idx + d) % 6) * 4;
+        const blink = state === "ABSENT" ? 0 : state === "DROWSY" ? 0.82 : state === "DISTRACTED" ? 0.43 : Number((0.21 + (d % 4) * 0.03).toFixed(2));
+        const spanSec = state === "ABSENT" ? 0 : state === "DROWSY" ? 75 : state === "DISTRACTED" ? 150 : 440 + (d % 5) * 25;
+        entries.push({
+          studentName: st.name,
+          matricula: st.matricula,
+          courseIdx,
+          hour: baseHour,
+          date: dateKey,
+          timestamp: day.getTime(),
+          state,
+          fatigue,
+          blink,
+          spanSec,
+          attendanceStatus: isAbsentDay ? "Absent" : "Present",
+          awayMinutes: isAbsentDay ? 0 : (state === "DISTRACTED" ? 12 : 0)
         });
       }
-      $("profStudentAttentionInterp").textContent = points.length
-        ? `${points.length} attention observations for ${student.studentName} in ${className}. Focused, distracted, drowsy and away states are shown across the selected period. The class schedule is used as the timeline context.`
-        : `No attention observations are available for ${student.studentName} in ${className} during this ${range === "daily" ? "day" : range === "weekly" ? "week" : "month"}. New observations will appear as the student is tracked in this class.`;
+      simulatedStudentHistory[st.matricula] = entries;
+      saveSimulatedHistory();
+      return entries;
     }
-    document.querySelectorAll("[data-attention-range]").forEach(btn => btn.addEventListener("click", () => {
-      profAttentionRange = btn.dataset.attentionRange;
-      document.querySelectorAll("[data-attention-range]").forEach(b => b.classList.toggle("active", b === btn));
+
+    function getStudentPeriodData(registered, liveEntry, courseIdx) {
+      const period = profStudentPeriod; // "daily" | "weekly" | "monthly"
+      const daysCount = period === "daily" ? 1 : period === "weekly" ? 7 : 30;
+      const now = new Date();
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - (daysCount - 1));
+
+      const baseHistory = ensureSimulatedStudentHistory(registered, courseIdx);
+      const personalMatches = personalLogs.filter(l =>
+        l.matricula === registered.matricula || l.studentName === registered.name
+      ).map(l => {
+        const ts = Number(l.timestamp || Date.now());
+        return {
+          ...l,
+          matricula: registered.matricula,
+          date: new Date(ts).toISOString().slice(0, 10),
+          timestamp: ts,
+          attendanceStatus: l.state === "ABSENT" ? "Absent" : "Present"
+        };
+      });
+
+      const merged = [...baseHistory, ...personalMatches].map(item => {
+        let ts = Number(item.timestamp || 0);
+        if (!ts && item.date) {
+          ts = new Date(`${item.date}T${item.hour || "09:00"}:00`).getTime();
+        }
+        return { ...item, _time: ts };
+      }).filter(item => item._time >= start.getTime() && item._time <= Date.now())
+        .sort((a, b) => a._time - b._time);
+
+      if (liveEntry) {
+        const s = liveEntry[1];
+        const liveTs = Number(s.updatedAt || Date.now());
+        if (liveTs >= start.getTime()) {
+          merged.push({
+            studentName: registered.name,
+            matricula: registered.matricula,
+            seatId: liveEntry[0],
+            courseIdx: Number(s.courseIdx ?? courseIdx),
+            hour: s.hour || new Date(liveTs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            date: new Date(liveTs).toISOString().slice(0, 10),
+            timestamp: liveTs,
+            _time: liveTs,
+            state: s.state || "FOCUSED",
+            fatigue: Number(s.fatigue || 0),
+            blink: Number(s.blink || 0.24),
+            spanSec: Number(s.spanSec || 0),
+            attendanceStatus: s.state === "ABSENT" ? "Absent" : "Present"
+          });
+        }
+      }
+
+      const dayMap = new Map();
+      for (let i = daysCount - 1; i >= 0; i--) {
+        const d = new Date(now);
+        d.setHours(0, 0, 0, 0);
+        d.setDate(d.getDate() - i);
+        const key = d.toISOString().slice(0, 10);
+        dayMap.set(key, {
+          dateKey: key,
+          label: d.toLocaleDateString([], { month: "short", day: "numeric" }),
+          records: []
+        });
+      }
+
+      merged.forEach(r => {
+        const key = new Date(r._time).toISOString().slice(0, 10);
+        if (dayMap.has(key)) dayMap.get(key).records.push(r);
+      });
+
+      const daySeries = [...dayMap.values()].map(day => {
+        if (!day.records.length) {
+          return { ...day, absent: true, state: "ABSENT", avgFatigue: 0, avgAttention: 0, avgBlink: 0, avgSpan: 0 };
+        }
+        const presentRecs = day.records.filter(r => r.state !== "ABSENT" && r.attendanceStatus !== "Absent");
+        const absent = presentRecs.length === 0;
+        const activeRecs = absent ? day.records : presentRecs;
+        const avgFatigue = absent ? 0 : avg(activeRecs.map(r => Number(r.fatigue || 0)));
+        const avgAttention = absent ? 0 : Math.max(0, 100 - avgFatigue);
+        const avgBlink = absent ? 0 : avgFloat(activeRecs.map(r => Number(r.blink || 0)), 2);
+        const avgSpan = absent ? 0 : avg(activeRecs.map(r => Number(r.spanSec || 0)));
+        const counts = {};
+        day.records.forEach(r => { counts[r.state] = (counts[r.state] || 0) + 1; });
+        const dominantState = absent ? "ABSENT" : Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+        return { ...day, absent, state: dominantState, avgFatigue, avgAttention, avgBlink, avgSpan };
+      });
+
+      const absentDays = daySeries.filter(d => d.absent).length;
+      const presentDays = daysCount - absentDays;
+      const presentSeries = daySeries.filter(d => !d.absent);
+      const periodAvgFatigue = presentSeries.length ? avg(presentSeries.map(d => d.avgFatigue)) : 0;
+      const periodAvgAttention = presentSeries.length ? avg(presentSeries.map(d => d.avgAttention)) : 0;
+      const periodAvgBlink = presentSeries.length ? avgFloat(presentSeries.map(d => d.avgBlink), 2) : 0;
+      const periodAvgSpan = presentSeries.length ? avg(presentSeries.map(d => d.avgSpan)) : 0;
+
+      return {
+        period,
+        daysCount,
+        merged,
+        daySeries,
+        absentDays,
+        presentDays,
+        periodAvgFatigue,
+        periodAvgAttention,
+        periodAvgBlink,
+        periodAvgSpan
+      };
+    }
+
+    function renderStudentAttentionTimeline(student, studentId, pData) {
+      const range = pData.period;
+      const courseIdx = Number(student.courseIdx ?? currentUser.courseIdx);
+      const className = classes[courseIdx]?.name || student.topic || "Assigned class";
+      const classTime = classes[courseIdx]?.time || student.hourBlock || "Class schedule unavailable";
+      const stateValue = { FOCUSED: 3, DISTRACTED: 2, DROWSY: 1, ABSENT: 0, AWAY: 0, OUTSIDE: 0 };
+
+      let labels = [];
+      let values = [];
+      let pointStates = [];
+      let pointFatigues = [];
+
+      if (range === "daily") {
+        const pts = pData.merged;
+        labels = pts.map(l => new Date(l._time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        values = pts.map(l => stateValue[String(l.state || "").toUpperCase()] ?? 1);
+        pointStates = pts.map(l => l.state || "UNKNOWN");
+        pointFatigues = pts.map(l => Number(l.fatigue || 0));
+      } else {
+        labels = pData.daySeries.map(d => d.label);
+        values = pData.daySeries.map(d => stateValue[d.state] ?? 0);
+        pointStates = pData.daySeries.map(d => d.absent ? "ABSENT DAY" : d.state);
+        pointFatigues = pData.daySeries.map(d => d.avgFatigue);
+      }
+
+      $("profAttentionScope").textContent = `${className} · ${classTime} · ${range === "daily" ? "Daily Real-Time" : range === "weekly" ? `Weekly (${pData.absentDays} absent day${pData.absentDays === 1 ? "" : "s"})` : `Monthly (${pData.absentDays} absent day${pData.absentDays === 1 ? "" : "s"})`}`;
+      const el = $("profStudentAttentionTimeline");
+      if (el && window.Chart) {
+        if (el._attentionChart) el._attentionChart.destroy();
+        el._attentionChart = new Chart(el.getContext("2d"), {
+          type: "line",
+          data: {
+            labels,
+            datasets: [{
+              label: "Attention state",
+              data: values,
+              stepped: true,
+              tension: 0,
+              fill: false,
+              borderColor: "#2563eb",
+              backgroundColor: pointStates.map(st => st.includes("ABSENT") ? "#dc2626" : st === "DROWSY" ? "#2563eb" : st === "DISTRACTED" ? "#eab308" : "#16a34a"),
+              pointRadius: 5,
+              pointHoverRadius: 7
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { intersect: false, mode: "index" },
+            scales: {
+              y: {
+                min: 0,
+                max: 3,
+                ticks: { stepSize: 1, callback: v => ({ 0: "Absent / Away", 1: "Drowsy", 2: "Distracted", 3: "Focused" }[v] || "") },
+                title: { display: true, text: "Attention state" }
+              },
+              x: { title: { display: true, text: range === "daily" ? "Real-time timestamps (Today)" : "Date" } }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => ` ${pointStates[ctx.dataIndex] || "Unknown"} · Avg Fatigue ${pointFatigues[ctx.dataIndex] ?? 0}%`
+                }
+              }
+            }
+          }
+        });
+      }
+
+      $("profStudentAttentionInterp").textContent = range === "daily"
+        ? `Real-time daily timeline for ${student.studentName} in ${className} (${labels.length} observation${labels.length === 1 ? "" : "s"} today).`
+        : `${range === "weekly" ? "7-day" : "30-day"} overview for ${student.studentName}: ${pData.presentDays} present day(s), ${pData.absentDays} absent day(s), and ${pData.periodAvgAttention}% average attention across attended sessions.`;
+    }
+
+    document.querySelectorAll("[data-student-period]").forEach(btn => btn.addEventListener("click", () => {
+      profStudentPeriod = btn.dataset.studentPeriod;
+      document.querySelectorAll("[data-student-period]").forEach(b => b.classList.toggle("active", b === btn));
+      $("profStudentPeriodLabel").textContent = profStudentPeriod === "daily"
+        ? "Daily (Real-Time)"
+        : profStudentPeriod === "weekly"
+          ? "Weekly (7 Days)"
+          : "Monthly (30 Days)";
       renderProfStudentAnalysis();
     }));
 
@@ -2559,65 +2752,279 @@
       const filter = $("profStudentFilter");
       const selected = filter.value;
       filter.innerHTML = `<option value="">Select a student…</option>` + STUDENT_ROSTER.map(st => {
-        const connected = Object.values(seatsData).some(v=>v && (v.matricula===st.matricula || v.studentName===st.name));
+        const connected = Object.values(seatsData).some(v => v && (v.matricula === st.matricula || v.studentName === st.name));
         return `<option value="${escHtml(st.matricula)}">${escHtml(st.name)} · ${st.matricula} · ${connected ? "connected" : "not connected"}</option>`;
       }).join("");
-      if (STUDENT_ROSTER.some(st=>st.matricula===selected)) filter.value = selected;
+      if (STUDENT_ROSTER.some(st => st.matricula === selected)) filter.value = selected;
       const matricula = filter.value;
       const registered = STUDENT_BY_ID[matricula];
+
       if (!registered) {
         $("profStudentSummary").innerHTML = `<p class="hint">Select a student from the class register.</p>`;
-        $("profStudentAttendance").innerHTML = `<p class="hint">Attendance details will appear here.</p>`;
+        $("profStudentAttendance").innerHTML = `<p class="hint">Attendance and absent-day details will appear here.</p>`;
         $("profStudentCharts").style.display = "none";
         $("profStudentWebHistory").innerHTML = `<tr><td colspan="5">Select a student.</td></tr>`;
-        $("profAttentionScope").textContent = "Select a student to view their class timeline";
-        $("profStudentAttentionInterp").textContent = "Attention states are plotted against the selected class schedule.";
+        $("profAttentionScope").textContent = "Select a student to view their timeline";
+        $("profStudentAttentionInterp").textContent = "Attention states and absent days are plotted against the selected timeframe and class schedule.";
         return;
       }
-      const liveEntry = Object.entries(seatsData).find(([,v])=>v && (v.matricula===matricula || v.studentName===registered.name));
+
+      const liveEntry = Object.entries(seatsData).find(([, v]) => v && (v.matricula === matricula || v.studentName === registered.name));
       const id = liveEntry ? liveEntry[0] : `ROSTER-${matricula}`;
-      const s = liveEntry ? liveEntry[1] : {studentName:registered.name,matricula,state:"ABSENT",fatigue:0,blink:0,spanSec:0,topic:classes[currentUser.courseIdx]?.name||"—",courseIdx:currentUser.courseIdx,webVisitHistory:[]};
+      const courseIdx = Number(liveEntry?.[1]?.courseIdx ?? currentUser.courseIdx);
+      const s = liveEntry ? liveEntry[1] : {
+        studentName: registered.name,
+        matricula,
+        state: "ABSENT",
+        fatigue: 0,
+        blink: 0,
+        spanSec: 0,
+        topic: classes[courseIdx]?.name || "—",
+        courseIdx,
+        webVisitHistory: []
+      };
+
+      const pData = getStudentPeriodData(registered, liveEntry, courseIdx);
+      const isDaily = pData.period === "daily";
       $("profStudentCharts").style.display = "grid";
+
       const awayMs = Number(s.blockAwayTotalMs || 0) + (s.openAwayEvent ? Date.now() - s.openAwayEvent.startAt : 0);
       const visits = Array.isArray(s.webVisitHistory) ? s.webVisitHistory : [];
-      const logs = [...(simulatedStudentHistory[matricula] || []), ...personalLogs.filter(l => l.studentName === s.studentName || l.matricula===matricula || String(l.seatId || "") === String(id))];
-      const classMinutes = (classes[s.courseIdx ?? currentUser.courseIdx]?.time || "09:00 – 11:30").includes("13:00") ? 210 : 150;
-      const attendance = s.attendanceStatus || (liveEntry ? "Present" : "Absent");
-      const liveElapsedMinutes = s.blockStartedAt ? Math.min(classMinutes,Math.max(0,Math.floor((Date.now()-Number(s.blockStartedAt))/60000))) : 0;
-      const connectedMinutes = liveEntry ? Number(s.connectedMinutes ?? liveElapsedMinutes) : 0;
-      const absentMinutes = liveEntry ? Number(s.absentMinutes ?? Math.max(0,classMinutes-connectedMinutes)) : classMinutes;
-      renderStudentAttentionTimeline(s, id, logs);
-      $("profStudentSummary").innerHTML = `
-        <div class="metrics-strip">
-          <div class="metric-box surface"><div class="label">Current state</div><div class="value" style="font-size:1.15rem;">${escHtml(s.state || "—")}</div><div class="sub">Seat ${escHtml(id)}</div></div>
-          <div class="metric-box surface"><div class="label">Fatigue</div><div class="value">${Number(s.fatigue || 0)}%</div><div class="sub">Latest estimate</div></div>
-          <div class="metric-box surface"><div class="label">Attention span</div><div class="value">${fmtSpan(Number(s.spanSec || 0))}</div><div class="sub">Current streak</div></div>
-          <div class="metric-box surface"><div class="label">Time away this block</div><div class="value">${elapsedLabel(awayMs)}</div><div class="sub">${s.openAwayEvent ? "Away now · live" : "Accumulated away time"}</div></div>
-        </div>
-        <p class="hint">Matrícula: ${escHtml(matricula)} · Course: ${escHtml(s.topic || classes[currentUser.courseIdx]?.name || "—")} · Active tab: ${escHtml(s.activeTab || "—")} · Current page: ${escHtml(s.webTab || "—")}</p>`;
-      $("profStudentAttendance").innerHTML = `<div class="panel-head"><h2>Attendance &amp; Absence</h2><span>${escHtml(attendance)}</span></div>
-        <div class="metrics-strip">
-          <div class="metric-box surface"><div class="label">Class duration</div><div class="value">${classMinutes} min</div><div class="sub">${escHtml(classes[s.courseIdx ?? currentUser.courseIdx]?.time || "Class schedule")}</div></div>
-          <div class="metric-box surface"><div class="label">Connected / attended</div><div class="value">${connectedMinutes} min</div><div class="sub">${Math.round(connectedMinutes/classMinutes*100)}% attendance</div></div>
-          <div class="metric-box surface"><div class="label">Time absent</div><div class="value">${absentMinutes} min</div><div class="sub">${absentMinutes ? (liveEntry ? "Not connected / away from class" : "No connection recorded") : "No absence recorded"}</div></div>
-        </div>`;
-      const labels = logs.length ? logs.slice(-12).map((l,i) => l.hour || `#${i+1}`) : ["Current"];
-      const fatigue = logs.length ? logs.slice(-12).map(l => Number(l.fatigue || 0)) : [Number(s.fatigue || 0)];
-      const blinks = logs.length ? logs.slice(-12).map(l => Number(l.blink || 0)) : [Number(s.blink || 0)];
-      const spans = logs.length ? logs.slice(-12).map(l => Number(l.spanSec || 0)) : [Number(s.spanSec || 0)];
-      mkChart("profStudentFatigueChart", { type:"line", data:{ labels, datasets:[{label:"Fatigue %",data:fatigue,borderColor:"#dc2626",tension:.25},{label:"Attention %",data:fatigue.map(v=>100-v),borderColor:"#16a34a",tension:.25}] }, options:{scales:{y:{min:0,max:100}}} });
-      mkChart("profStudentBlinkChart", { type:"bar", data:{ labels, datasets:[{label:"Blinks/sec",data:blinks,backgroundColor:"#2563eb"},{label:"Attention span (sec)",data:spans,backgroundColor:"#16a34a"}] } });
+      const classMinutes = (classes[courseIdx]?.time || "09:00 – 11:30").includes("13:00") ? 210 : 150;
+      const attendance = s.attendanceStatus || (liveEntry && s.state !== "ABSENT" ? "Present" : "Absent");
+      const liveElapsedMinutes = s.blockStartedAt ? Math.min(classMinutes, Math.max(0, Math.floor((Date.now() - Number(s.blockStartedAt)) / 60000))) : 0;
+      const connectedMinutes = (liveEntry && s.state !== "ABSENT") ? Number(s.connectedMinutes ?? liveElapsedMinutes) : 0;
+      const absentMinutes = (liveEntry && s.state !== "ABSENT") ? Number(s.absentMinutes ?? Math.max(0, classMinutes - connectedMinutes)) : classMinutes;
+
+      renderStudentAttentionTimeline(s, id, pData);
+
+      if (isDaily) {
+        $("profStudentSummary").innerHTML = `
+          <div class="metrics-strip">
+            <div class="metric-box surface"><div class="label">Live State</div><div class="value" style="font-size:1.15rem;color:${STATE_CFG[s.state]?.color || "inherit"};">${escHtml(s.state || "—")}</div><div class="sub">Seat ${escHtml(id)} · Real-time</div></div>
+            <div class="metric-box surface"><div class="label">Live Fatigue</div><div class="value">${Number(s.fatigue || 0)}%</div><div class="sub">Blink avg: ${Number(s.blink || 0).toFixed(2)}/s</div></div>
+            <div class="metric-box surface"><div class="label">Attention Span</div><div class="value">${fmtSpan(Number(s.spanSec || 0))}</div><div class="sub">Current focus streak</div></div>
+            <div class="metric-box surface"><div class="label">Time Away Today</div><div class="value">${elapsedLabel(awayMs)}</div><div class="sub">${s.openAwayEvent ? "Away now · live" : "Accumulated away time"}</div></div>
+          </div>
+          <p class="hint">Matrícula: ${escHtml(matricula)} · Course: ${escHtml(s.topic || classes[courseIdx]?.name || "—")} · Active tab: ${escHtml(s.activeTab || "—")} · Current page: ${escHtml(s.webTab || "—")}</p>`;
+
+        $("profStudentAttendance").innerHTML = `<div class="panel-head"><h2>Daily Attendance &amp; Absence (Real-Time)</h2><span>${escHtml(attendance)}</span></div>
+          <div class="metrics-strip">
+            <div class="metric-box surface"><div class="label">Class Duration</div><div class="value">${classMinutes} min</div><div class="sub">${escHtml(classes[courseIdx]?.time || "Class schedule")}</div></div>
+            <div class="metric-box surface"><div class="label">Connected / Attended</div><div class="value">${connectedMinutes} min</div><div class="sub">${Math.round(connectedMinutes / classMinutes * 100)}% daily attendance</div></div>
+            <div class="metric-box surface"><div class="label">Time Absent</div><div class="value" style="color:${absentMinutes ? "var(--st-absent)" : "inherit"};">${absentMinutes} min</div><div class="sub">${absentMinutes ? (liveEntry && s.state !== "ABSENT" ? "Not connected / away from class" : "Absent today") : "Full attendance"}</div></div>
+            <div class="metric-box surface"><div class="label">Daily Avg Attention</div><div class="value">${pData.periodAvgAttention}%</div><div class="sub">Across today's logs</div></div>
+          </div>`;
+      } else {
+        const periodTitle = pData.period === "weekly" ? "Weekly (7 Days)" : "Monthly (30 Days)";
+        const attendanceRate = Math.round((pData.presentDays / pData.daysCount) * 100);
+        $("profStudentSummary").innerHTML = `
+          <div class="metrics-strip">
+            <div class="metric-box surface"><div class="label">Absent Days (${periodTitle})</div><div class="value" style="color:${pData.absentDays ? "var(--st-absent)" : "var(--st-focused)"};">${pData.absentDays} / ${pData.daysCount}</div><div class="sub">${pData.presentDays} present day(s) · ${attendanceRate}% attendance</div></div>
+            <div class="metric-box surface"><div class="label">Avg Attention (${periodTitle})</div><div class="value">${pData.periodAvgAttention}%</div><div class="sub">Avg fatigue: ${pData.periodAvgFatigue}%</div></div>
+            <div class="metric-box surface"><div class="label">Avg Attention Span</div><div class="value">${fmtSpan(pData.periodAvgSpan)}</div><div class="sub">Per attended session</div></div>
+            <div class="metric-box surface"><div class="label">Avg Blinking Rate</div><div class="value">${pData.periodAvgBlink.toFixed(2)}/s</div><div class="sub">Ocular fatigue average</div></div>
+          </div>
+          <p class="hint">Matrícula: ${escHtml(matricula)} · Course: ${escHtml(s.topic || classes[courseIdx]?.name || "—")} · Showing ${periodTitle} aggregated student performance.</p>`;
+
+        $("profStudentAttendance").innerHTML = `<div class="panel-head"><h2>${periodTitle} Attendance &amp; Absent Days Breakdown</h2><span>${pData.absentDays} Absent Day(s) Recorded</span></div>
+          <div class="metrics-strip">
+            <div class="metric-box surface"><div class="label">Total Scheduled Days</div><div class="value">${pData.daysCount} days</div><div class="sub">${periodTitle} window</div></div>
+            <div class="metric-box surface"><div class="label">Present Days</div><div class="value" style="color:var(--st-focused);">${pData.presentDays} days</div><div class="sub">${attendanceRate}% attendance rate</div></div>
+            <div class="metric-box surface"><div class="label">Absent Days</div><div class="value" style="color:var(--st-absent);">${pData.absentDays} days</div><div class="sub">Days with 0 attendance</div></div>
+            <div class="metric-box surface"><div class="label">Est. Absent Class Time</div><div class="value">${pData.absentDays * classMinutes} min</div><div class="sub">${classMinutes} min per class block</div></div>
+          </div>`;
+      }
+
+      let chartLabels, fatigueSeries, attentionSeries, blinkSeries, spanSeries;
+      if (isDaily) {
+        const recent = pData.merged.slice(-12);
+        chartLabels = recent.length ? recent.map(l => new Date(l._time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) : ["Now"];
+        fatigueSeries = recent.length ? recent.map(l => Number(l.fatigue || 0)) : [Number(s.fatigue || 0)];
+        attentionSeries = recent.length ? recent.map(l => l.state === "ABSENT" ? 0 : Math.max(0, 100 - Number(l.fatigue || 0))) : [s.state === "ABSENT" ? 0 : Math.max(0, 100 - Number(s.fatigue || 0))];
+        blinkSeries = recent.length ? recent.map(l => Number(l.blink || 0)) : [Number(s.blink || 0)];
+        spanSeries = recent.length ? recent.map(l => Number(l.spanSec || 0)) : [Number(s.spanSec || 0)];
+      } else {
+        chartLabels = pData.daySeries.map(d => d.label);
+        fatigueSeries = pData.daySeries.map(d => d.avgFatigue);
+        attentionSeries = pData.daySeries.map(d => d.avgAttention);
+        blinkSeries = pData.daySeries.map(d => d.avgBlink);
+        spanSeries = pData.daySeries.map(d => d.avgSpan);
+      }
+
+      const scopeTag = isDaily ? "Daily Real-Time" : pData.period === "weekly" ? "Weekly Daily Averages" : "Monthly Daily Averages";
+      $("profStuFatigueChartScope").textContent = scopeTag;
+      $("profStuBlinkChartScope").textContent = scopeTag;
+      $("profStuWebScope").textContent = isDaily ? "Recorded today" : `Recorded over ${scopeTag.toLowerCase()}`;
+
+      mkChart("profStudentFatigueChart", {
+        type: "line",
+        data: {
+          labels: chartLabels,
+          datasets: [
+            { label: "Fatigue %", data: fatigueSeries, borderColor: "#dc2626", backgroundColor: "rgba(220,38,38,.12)", tension: .25 },
+            { label: "Attention %", data: attentionSeries, borderColor: "#16a34a", backgroundColor: "rgba(22,163,74,.12)", tension: .25 }
+          ]
+        },
+        options: { scales: { y: { min: 0, max: 100 } } }
+      });
+
+      mkChart("profStudentBlinkChart", {
+        type: "bar",
+        data: {
+          labels: chartLabels,
+          datasets: [
+            { label: "Blinks/sec", data: blinkSeries, backgroundColor: "#2563eb" },
+            { label: "Attention span (sec)", data: spanSeries, backgroundColor: "#16a34a" }
+          ]
+        }
+      });
+
       const rows = [...visits];
-      if (s.openVisitEvent) rows.push({...s.openVisitEvent, live:true});
-      if (s.openAwayEvent) rows.push({...s.openAwayEvent, live:true});
+      if (s.openVisitEvent) rows.push({ ...s.openVisitEvent, live: true });
+      if (s.openAwayEvent) rows.push({ ...s.openAwayEvent, live: true });
+      if (!isDaily && pData.absentDays > 0) {
+        pData.daySeries.filter(d => d.absent).slice(-5).forEach(d => {
+          rows.push({
+            kind: "absent_day",
+            page: `Absent Day (${d.dateKey})`,
+            startAt: new Date(`${d.dateKey}T09:00:00`).getTime(),
+            endAt: new Date(`${d.dateKey}T11:30:00`).getTime(),
+            durationMs: classMinutes * 60000
+          });
+        });
+      }
       $("profStudentWebHistory").innerHTML = rows.length ? rows.slice().reverse().map(e => `<tr>
-        <td>${e.kind === "visit" ? "External page visit" : e.kind === "outside" ? "Outside browser" : "Left tracking page"}</td>
+        <td>${e.kind === "visit" ? "External page visit" : e.kind === "outside" ? "Outside browser" : e.kind === "absent_day" ? "Absent day" : "Left tracking page"}</td>
         <td style="word-break:break-all;">${escHtml(e.page || "—")}</td>
-        <td>${new Date(e.startAt).toLocaleTimeString()}</td>
-        <td>${e.endAt ? new Date(e.endAt).toLocaleTimeString() : "Now · live"}</td>
-        <td>${elapsedLabel(e.endAt ? e.durationMs : Date.now()-e.startAt)}</td></tr>`).join("") : `<tr><td colspan="5">No web visits or departures have been recorded in this block.</td></tr>`;
+        <td>${e.kind === "absent_day" ? new Date(e.startAt).toLocaleDateString() : new Date(e.startAt).toLocaleTimeString()}</td>
+        <td>${e.kind === "absent_day" ? "Full block" : (e.endAt ? new Date(e.endAt).toLocaleTimeString() : "Now · live")}</td>
+        <td>${e.kind === "absent_day" ? `${classMinutes}m` : elapsedLabel(e.endAt ? e.durationMs : Date.now() - e.startAt)}</td></tr>`).join("") : `<tr><td colspan="5">No web visits, departures, or absences recorded in this period.</td></tr>`;
     }
     $("profStudentFilter").addEventListener("change", renderProfStudentAnalysis);
+
+    // ==================== INDIVIDUAL STUDENT SIMULATION BUTTONS (SYNC ALL TABS) ====================
+    function getSelectedStudentForSim() {
+      const filter = $("profStudentFilter");
+      if (!filter.value && STUDENT_ROSTER.length) {
+        filter.value = STUDENT_ROSTER[0].matricula;
+      }
+      return STUDENT_BY_ID[filter.value] || STUDENT_ROSTER[0];
+    }
+
+    function applyIndividualStudentSimulation({ state, fatigue, blink, spanSec, awayMinutes = 0, isAbsentDay = false }) {
+      const st = getSelectedStudentForSim();
+      const courseIdx = currentUser.courseIdx;
+      const c = classes[courseIdx] || classes[0];
+      const now = Date.now();
+      const base = `${window.location.origin}${window.location.pathname}`;
+      const duration = c.time.includes("13:00") ? 210 : 150;
+      const history = ensureSimulatedStudentHistory(st, courseIdx);
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+
+      const filteredHist = history.filter(h => h.date !== todayKey);
+      filteredHist.push({
+        studentName: st.name,
+        matricula: st.matricula,
+        courseIdx,
+        hour: new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        date: todayKey,
+        timestamp: now,
+        state: isAbsentDay ? "ABSENT" : state,
+        fatigue: isAbsentDay ? 0 : fatigue,
+        blink: isAbsentDay ? 0 : blink,
+        spanSec: isAbsentDay ? 0 : spanSec,
+        attendanceStatus: isAbsentDay ? "Absent" : "Present",
+        awayMinutes
+      });
+      simulatedStudentHistory[st.matricula] = filteredHist;
+      saveSimulatedHistory();
+
+      personalLogs.unshift({
+        hour: new Date(now).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        hourBlock: c.time,
+        courseIdx,
+        courseName: c.name,
+        studentName: st.name,
+        matricula: st.matricula,
+        timestamp: now,
+        state: isAbsentDay ? "ABSENT" : state,
+        fatigue: isAbsentDay ? 0 : fatigue,
+        blink: isAbsentDay ? 0 : blink,
+        spanSec: isAbsentDay ? 0 : spanSec
+      });
+
+      const existingSeatEntry = Object.entries(seatsData).find(([, v]) => v && (v.matricula === st.matricula || v.studentName === st.name));
+      const freeSeat = existingSeatEntry ? existingSeatEntry[0] : (SEATS.find(id => !seatsData[id]) || "A1");
+
+      if (isAbsentDay) {
+        if (existingSeatEntry) {
+          writeSeat(existingSeatEntry[0], null);
+        }
+      } else {
+        const webVisitHistory = awayMinutes > 0
+          ? [{ kind: "away", page: "Left tracking page (Simulated)", startAt: now - awayMinutes * 60000, endAt: now, durationMs: awayMinutes * 60000 }]
+          : [];
+        writeSeat(freeSeat, {
+          seatId: freeSeat,
+          studentName: st.name,
+          matricula: st.matricula,
+          activeTab: "Live",
+          webTab: `${base}#live`,
+          state,
+          fatigue,
+          blink,
+          spanSec,
+          hour: c.time.split(" – ")[0],
+          hourBlock: c.time,
+          courseIdx,
+          topic: c.name,
+          snapshot: "",
+          updatedAt: now,
+          attendanceStatus: "Present",
+          connectedMinutes: Math.max(0, duration - awayMinutes),
+          absentMinutes: awayMinutes,
+          blockAwayTotalMs: awayMinutes * 60000,
+          webVisitHistory
+        });
+        inspectedSeat = freeSeat;
+      }
+
+      renderProfStudentAnalysis();
+      renderProfSeats();
+      updateProfMetrics();
+      renderLiveClassAiNotification();
+      if (inspectedSeat) renderInspector(inspectedSeat);
+      renderProfCharts();
+      renderProfAiFeedback();
+    }
+
+    $("simStuFocusedBtn").addEventListener("click", () => {
+      applyIndividualStudentSimulation({ state: "FOCUSED", fatigue: 16, blink: 0.22, spanSec: 540, awayMinutes: 0, isAbsentDay: false });
+    });
+    $("simStuDistractedBtn").addEventListener("click", () => {
+      applyIndividualStudentSimulation({ state: "DISTRACTED", fatigue: 66, blink: 0.44, spanSec: 125, awayMinutes: 14, isAbsentDay: false });
+    });
+    $("simStuDrowsyBtn").addEventListener("click", () => {
+      applyIndividualStudentSimulation({ state: "DROWSY", fatigue: 86, blink: 0.88, spanSec: 55, awayMinutes: 4, isAbsentDay: false });
+    });
+    $("simStuAbsentBtn").addEventListener("click", () => {
+      applyIndividualStudentSimulation({ state: "ABSENT", fatigue: 0, blink: 0, spanSec: 0, awayMinutes: 0, isAbsentDay: true });
+    });
+    $("simStuResetBtn").addEventListener("click", () => {
+      const st = getSelectedStudentForSim();
+      delete simulatedStudentHistory[st.matricula];
+      saveSimulatedHistory();
+      personalLogs = personalLogs.filter(l => l.matricula !== st.matricula && l.studentName !== st.name);
+      const existingSeatEntry = Object.entries(seatsData).find(([, v]) => v && (v.matricula === st.matricula || v.studentName === st.name));
+      if (existingSeatEntry) writeSeat(existingSeatEntry[0], null);
+      renderProfStudentAnalysis();
+      renderProfSeats();
+      updateProfMetrics();
+      renderLiveClassAiNotification();
+      renderProfCharts();
+      renderProfAiFeedback();
+    });
 
     function renderInspector(id) {
       const s = seatsData[id];
@@ -2683,7 +3090,7 @@
       if (!active.length) {
         banner.style.setProperty("--notif-color", "var(--accent-slate)");
         badge.textContent = "Awaiting Students";
-        text.textContent = "No students are currently seated. Use 'Simulate 6 Students' or have students log in to receive live AI class state alerts.";
+        text.textContent = "No students are currently seated. Use simulation controls or have students log in to receive live AI class state alerts.";
         return;
       }
 
@@ -2839,28 +3246,27 @@
       const courseIdx = currentUser.courseIdx, c = classes[courseIdx];
       const base = `${window.location.origin}${window.location.pathname}`;
       const duration = c.time.includes("13:00") ? 210 : 150, now = Date.now();
-      STUDENT_ROSTER.forEach((st,i) => {
-        const seatId = SEATS[i] || `SIM${i+1}`;
+      STUDENT_ROSTER.forEach((st, i) => {
+        const seatId = SEATS[i] || `SIM${i + 1}`;
         const present = i < SEATS.length;
-        const state = !present ? "ABSENT" : (i%7===0 ? "DROWSY" : i%4===0 ? "DISTRACTED" : "FOCUSED");
-        const fatigue = !present ? 0 : state==="DROWSY" ? 82 : state==="DISTRACTED" ? 63 : 18+(i%5)*5;
-        const connectedMinutes = present ? duration-(i%6===0?12:i%5===0?25:0) : 0;
-        const absentMinutes = Math.max(0,duration-connectedMinutes);
-        const past=[];
-        for(let d=29;d>=0;d--){
-          const day=new Date(now-d*86400000), histState=!present?"ABSENT":(d%9===0?"DROWSY":d%5===0?"DISTRACTED":"FOCUSED");
-          const hm=c.time.split(" – ")[0].split(":").map(Number); day.setHours(hm[0],hm[1],0,0);
-          past.push({studentName:st.name,matricula:st.matricula,courseIdx,hour:c.time.split(" – ")[0],date:day.toISOString().slice(0,10),timestamp:day.getTime(),state:histState,fatigue:histState==="DROWSY"?80:histState==="DISTRACTED"?62:histState==="ABSENT"?0:22+(i%4)*4,blink:histState==="DROWSY"?.82:histState==="DISTRACTED"?.43:.24,spanSec:histState==="ABSENT"?0:histState==="DROWSY"?70:histState==="DISTRACTED"?145:480,attendanceStatus:histState==="ABSENT"?"Absent":"Present"});
+        const state = !present ? "ABSENT" : (i % 7 === 0 ? "DROWSY" : i % 4 === 0 ? "DISTRACTED" : "FOCUSED");
+        const fatigue = !present ? 0 : state === "DROWSY" ? 82 : state === "DISTRACTED" ? 63 : 18 + (i % 5) * 5;
+        const connectedMinutes = present ? duration - (i % 6 === 0 ? 12 : i % 5 === 0 ? 25 : 0) : 0;
+        const absentMinutes = Math.max(0, duration - connectedMinutes);
+        const past = [];
+        for (let d = 29; d >= 0; d--) {
+          const day = new Date(now - d * 86400000), histState = !present ? "ABSENT" : (d % 9 === 0 ? "DROWSY" : d % 5 === 0 ? "DISTRACTED" : "FOCUSED");
+          const hm = c.time.split(" – ")[0].split(":").map(Number); day.setHours(hm[0], hm[1], 0, 0);
+          past.push({ studentName: st.name, matricula: st.matricula, courseIdx, hour: c.time.split(" – ")[0], date: day.toISOString().slice(0, 10), timestamp: day.getTime(), state: histState, fatigue: histState === "DROWSY" ? 80 : histState === "DISTRACTED" ? 62 : histState === "ABSENT" ? 0 : 22 + (i % 4) * 4, blink: histState === "DROWSY" ? .82 : histState === "DISTRACTED" ? .43 : .24, spanSec: histState === "ABSENT" ? 0 : histState === "DROWSY" ? 70 : histState === "DISTRACTED" ? 145 : 480, attendanceStatus: histState === "ABSENT" ? "Absent" : "Present" });
         }
-        simulatedStudentHistory[st.matricula]=past;
-        if(present){
-          const webVisitHistory=i%6===0?[{kind:"away",page:"Left tracking page",startAt:now-22*60000,endAt:now-10*60000,durationMs:12*60000}]:[];
-          writeSeat(seatId,{seatId,studentName:st.name,matricula:st.matricula,activeTab:"Live",webTab:`${base}#live`,state,fatigue,blink:state==="DROWSY"?.82:state==="DISTRACTED"?.43:.24,spanSec:state==="DROWSY"?70:state==="DISTRACTED"?145:480,hour:c.time.split(" – ")[0],hourBlock:c.time,courseIdx,topic:c.name,snapshot:"",updatedAt:now,attendanceStatus:"Present",connectedMinutes,absentMinutes,blockAwayTotalMs:webVisitHistory.reduce((a,e)=>a+e.durationMs,0),webVisitHistory});
+        simulatedStudentHistory[st.matricula] = past;
+        if (present) {
+          const webVisitHistory = i % 6 === 0 ? [{ kind: "away", page: "Left tracking page", startAt: now - 22 * 60000, endAt: now - 10 * 60000, durationMs: 12 * 60000 }] : [];
+          writeSeat(seatId, { seatId, studentName: st.name, matricula: st.matricula, activeTab: "Live", webTab: `${base}#live`, state, fatigue, blink: state === "DROWSY" ? .82 : state === "DISTRACTED" ? .43 : .24, spanSec: state === "DROWSY" ? 70 : state === "DISTRACTED" ? 145 : 480, hour: c.time.split(" – ")[0], hourBlock: c.time, courseIdx, topic: c.name, snapshot: "", updatedAt: now, attendanceStatus: "Present", connectedMinutes, absentMinutes, blockAwayTotalMs: webVisitHistory.reduce((a, e) => a + e.durationMs, 0), webVisitHistory });
         }
       });
       saveSimulatedHistory();
-      renderProfSeats(); updateProfMetrics(); renderLiveClassAiNotification(); renderProfStudentAnalysis(); renderProfAiFeedback();
-      alert("Simulation generated for all 30 registered students: the first 12 occupy available seats and the remaining students are marked absent for the selected class block. Historical attention and attendance records are available in the Students tab.");
+      renderProfSeats(); updateProfMetrics(); renderLiveClassAiNotification(); renderProfStudentAnalysis(); renderProfCharts(); renderProfAiFeedback();
     });
 
     $("simFatigueWaveBtn").addEventListener("click", () => {
@@ -2892,6 +3298,7 @@
       renderLiveClassAiNotification();
       renderProfStudentAnalysis();
       if (inspectedSeat) renderInspector(inspectedSeat);
+      renderProfCharts();
       renderProfAiFeedback();
     });
 
@@ -2902,6 +3309,8 @@
       renderProfSeats();
       updateProfMetrics();
       renderLiveClassAiNotification();
+      renderProfStudentAnalysis();
+      renderProfCharts();
     });
 
     // ==================== SEATING & STUDENT/PAIR ANALYTICS ====================
@@ -2913,7 +3322,7 @@
         ? allLive
         : allLive.filter(s => Number(s.courseIdx) === Number(courseFilterVal));
 
-      if (filteredLive.length >= 2) {
+      if (filteredLive.length >= 1) {
         const m = {}, st = {};
         filteredLive.forEach(s => { m[s.seatId] = s.fatigue; st[s.state] = (st[s.state] || 0) + 1; });
         return { m, st, live: true };

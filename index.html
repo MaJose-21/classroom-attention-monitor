@@ -374,21 +374,6 @@
       font-size: .78rem;
       word-break: break-all;
     }
-    .url-sync-row {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-    .url-sync-row input {
-      flex: 1;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-strong);
-      color: var(--text-main);
-      padding: 6px 9px;
-      border-radius: 4px;
-      font: inherit;
-      font-size: .78rem;
-    }
 
     .student-tab-box {
       margin-top: 10px;
@@ -656,11 +641,7 @@
               <code id="stuAutoUrlDisplay">Detecting...</code>
             </div>
             <div id="stuTrackerStatus" style="font-size:.74rem;color:var(--text-dim);margin:4px 0;"></div>
-            <div class="url-sync-row">
-              <input id="stuCustomUrlInput" type="url" placeholder="Visiting an external site/doc? Paste or sync exact URL here..." />
-              <button id="stuSetUrlBtn" type="button" class="btn btn-accent" style="padding:5px 10px;font-size:.76rem;">Sync URL</button>
-              <button id="stuResetUrlBtn" type="button" class="btn" style="padding:5px 10px;font-size:.76rem;">This Page</button>
-            </div>
+
           </div>
         </div>
 
@@ -922,8 +903,12 @@
             </div>
             <div class="student-tab-row">
               <span><strong>Active Page URL:</strong></span>
-              <span id="insStudentWebTab">—</span>
+              <button type="button" class="btn" id="insStudentWebTab" aria-expanded="false" style="max-width:75%;text-align:left;white-space:normal;">—</button>
             </div>
+          </div>
+          <div id="insWebHistoryPanel" class="panel surface hidden" style="margin-top:10px;padding:12px;">
+            <div class="panel-head"><h2>Time away from platform</h2><span id="insAwayTotal">Total: 00:00</span></div>
+            <div id="insWebHistoryList" class="hint">No departures recorded in this block.</div>
           </div>
 
           <table style="margin-top:10px;">
@@ -973,6 +958,34 @@
           <div class="panel-head"><h2><i data-ic="calendar"></i>Daily Timetable</h2><div class="subview-bar" id="profDayTabs"></div></div>
           <p class="hint">Click a block to edit its notes, or click an empty hour to add one.</p>
           <div class="tl-wrap" id="profTimeline"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROF TAB: INDIVIDUAL STUDENT ANALYSIS & WEB HISTORY -->
+    <section id="profStudentTab" class="app-view">
+      <div class="panel surface">
+        <div class="panel-head">
+          <h2><i data-ic="users"></i>Individual Student Analysis</h2>
+          <span>Choose a connected student to inspect their session metrics and browsing history.</span>
+        </div>
+        <div class="field" style="max-width:420px;">
+          <label for="profStudentFilter">Select student</label>
+          <select id="profStudentFilter"><option value="">Select a student…</option></select>
+        </div>
+        <div id="profStudentSummary"><p class="hint">Select a student to view their analysis.</p></div>
+        <div class="grid2" id="profStudentCharts" style="display:none;">
+          <div class="panel surface"><div class="panel-head"><h2>Fatigue &amp; Attention</h2></div><div class="chart-box"><canvas id="profStudentFatigueChart"></canvas></div></div>
+          <div class="panel surface"><div class="panel-head"><h2>Blinking &amp; Focus Duration</h2></div><div class="chart-box"><canvas id="profStudentBlinkChart"></canvas></div></div>
+        </div>
+        <div class="panel surface" style="margin-top:16px;">
+          <div class="panel-head"><h2><i data-ic="history"></i>Visited Pages &amp; Time Away History</h2><span>Recorded during the current class block</span></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Event</th><th>Page / Status</th><th>Started</th><th>Ended</th><th>Duration</th></tr></thead>
+              <tbody id="profStudentWebHistory"><tr><td colspan="5">Select a student.</td></tr></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -1146,7 +1159,7 @@
     };
     const ic = n => `<svg class="ic" viewBox="0 0 24 24">${IC[n] || ""}</svg>`;
     const $ = id => document.getElementById(id);
-    const NAVIC = { student: ["live","sparkles","history","calendar"], professor: ["users","book","chart","sparkles"] };
+    const NAVIC = { student: ["live","sparkles","history","calendar"], professor: ["users","book","users","chart","sparkles"] };
     document.querySelectorAll("i[data-ic]").forEach(e => e.outerHTML = ic(e.dataset.ic));
     const pre = (sel, names) => document.querySelectorAll(sel).forEach((e, i) => { if (e.dataset.ic) return; e.dataset.ic = 1; e.insertAdjacentHTML("afterbegin", ic(Array.isArray(names) ? names[i] : names)); });
     pre("#startCamBtn", "play"); pre("#stopCamBtn", "stop"); pre("#stuLogoutBtn,#profLogoutBtn", "logout"); pre("#saveHourSyllabusBtn", "save"); pre("#refreshProfAiBtn,#refreshStuAiBtn", "sparkles");
@@ -1289,6 +1302,50 @@
     // Without the extension we fall back to "student left the platform tab" (Page Visibility / focus).
     let trackerOn = false, trackerState = "platform", trackerTitle = "", trackerSince = Date.now(), trackerLastMsg = 0;
     let pageAway = false, pageAwaySince = 0;
+    let webVisitHistory = [];
+    let blockAwayTotalMs = 0;
+    let blockStartedAt = Date.now();
+    let openAwayEvent = null;
+    let openVisitEvent = null;
+
+    const elapsedLabel = ms => {
+      const sec = Math.max(0, Math.floor(ms / 1000));
+      return `${String(Math.floor(sec / 60)).padStart(2,"0")}:${String(sec % 60).padStart(2,"0")}`;
+    };
+    function closeOpenEvent(which, at = Date.now()) {
+      const ev = which === "away" ? openAwayEvent : openVisitEvent;
+      if (!ev) return;
+      ev.endAt = at;
+      ev.durationMs = Math.max(0, at - ev.startAt);
+      webVisitHistory.push({ ...ev });
+      if (which === "away") {
+        blockAwayTotalMs += ev.durationMs;
+        openAwayEvent = null;
+      } else openVisitEvent = null;
+    }
+    function beginTrackedEvent(state, url = "", title = "") {
+      const now = Date.now();
+      if (state === "away" || state === "outside") {
+        if (!openAwayEvent) openAwayEvent = { kind: state, page: state === "outside" ? "Outside browser / another app" : "Left tracking page", startAt: now, endAt: null, durationMs: 0 };
+      } else if (state === "external") {
+        closeOpenEvent("away", now);
+        if (openVisitEvent && openVisitEvent.page !== url) closeOpenEvent("visit", now);
+        if (!openVisitEvent) openVisitEvent = { kind: "visit", page: url || title || "External page", title, startAt: now, endAt: null, durationMs: 0 };
+      } else {
+        closeOpenEvent("away", now);
+        closeOpenEvent("visit", now);
+      }
+      if (webVisitHistory.length > 100) webVisitHistory = webVisitHistory.slice(-100);
+    }
+    function trackingSnapshot() {
+      return {
+        webVisitHistory,
+        blockAwayTotalMs,
+        blockStartedAt,
+        openAwayEvent,
+        openVisitEvent
+      };
+    }
 
     function webStateNow() {
       if (trackerOn) return trackerState;
@@ -1324,6 +1381,7 @@
       else if (d.onPlatform) st = "platform";
       else { st = "external"; url = String(d.url || ""); }
       if (st !== trackerState || url !== externalPageUrl) trackerSince = Date.now();
+      if (st !== trackerState || url !== externalPageUrl) beginTrackedEvent(st, url, d.title || "");
       trackerState = st; trackerTitle = st === "external" ? String(d.title || "").slice(0, 120) : "";
       externalPageUrl = url;
       if (st !== "external") { try { localStorage.removeItem("att_active_external_url"); } catch {} activeResourceUrl = null; }
@@ -1336,6 +1394,7 @@
       const a = document.hidden || !document.hasFocus();
       if (a === pageAway) return;
       pageAway = a; pageAwaySince = a ? Date.now() : 0;
+      beginTrackedEvent(a ? "away" : "platform");
       refreshAutoUrlContext();
     }
     document.addEventListener("visibilitychange", updateAway);
@@ -1347,23 +1406,6 @@
         activeResourceUrl = null;
         refreshAutoUrlContext();
       }
-    });
-
-    $("stuSetUrlBtn").addEventListener("click", () => {
-      const val = $("stuCustomUrlInput").value.trim();
-      if (!val) return;
-      externalPageUrl = /^https?:\/\//i.test(val) ? val : `https://${val}`;
-      try { localStorage.setItem("att_active_external_url", externalPageUrl); } catch {}
-      refreshAutoUrlContext();
-    });
-
-    $("stuResetUrlBtn").addEventListener("click", () => {
-      externalPageUrl = "";
-      activeResourceUrl = null;
-      $("stuCustomUrlInput").value = "";
-      try { localStorage.removeItem("att_active_external_url"); } catch {}
-      setRouteHashForTab(currentStudentTab);
-      refreshAutoUrlContext();
     });
 
     function getClassBlockMetrics(cIdx, hourFilter = null) {
@@ -1469,6 +1511,7 @@
         navTabs.innerHTML = `
           <button class="tab-btn active" data-target="profLiveTab" data-crumb="Live Classroom">Live Class</button>
           <button class="tab-btn" data-target="profSyllabusTab" data-crumb="Classes, Hours & Docs">Syllabus</button>
+          <button class="tab-btn" data-target="profStudentTab" data-crumb="Individual Student Analysis">Students</button>
           <button class="tab-btn" data-target="profHistoryTab" data-crumb="Historical Data">History</button>
           <button class="tab-btn" data-target="profAiTab" data-crumb="AI Feedback">AI Feedback</button>
         `;
@@ -1497,6 +1540,7 @@
             $("profCrumb").textContent = btn.dataset.crumb;
             if (btn.dataset.target === "profLiveTab") renderLiveClassAiNotification();
             if (btn.dataset.target === "profSyllabusTab") renderProfSyllabusEditor();
+            if (btn.dataset.target === "profStudentTab") renderProfStudentAnalysis();
             if (btn.dataset.target === "profHistoryTab") renderProfCharts();
             if (btn.dataset.target === "profAiTab") renderProfAiFeedback();
           }
@@ -1573,7 +1617,12 @@
     }
 
     async function writeSeat(seatId, payload) {
-      if (payload && role === "student" && seatId === currentUser.seatId) Object.assign(payload, trackFields());
+      if (payload && role === "student" && seatId === currentUser.seatId) Object.assign(payload, trackFields(), trackingSnapshot());
+      if (payload && seatsData[seatId]) {
+        for (const key of ["webVisitHistory","blockAwayTotalMs","blockStartedAt","openAwayEvent","openVisitEvent"]) {
+          if (payload[key] === undefined) payload[key] = seatsData[seatId][key];
+        }
+      }
       if (payload === null) {
         delete seatsData[seatId];
       } else {
@@ -1666,6 +1715,8 @@
       }
 
       currentUser.seatId = newSeatId;
+      webVisitHistory = []; blockAwayTotalMs = 0; blockStartedAt = Date.now();
+      openAwayEvent = null; openVisitEvent = null;
       autoCapturedUrl = getExactCurrentPageUrl();
       $("stuAutoUrlDisplay").textContent = autoCapturedUrl;
       $("stuSeatVal").textContent = newSeatId;
@@ -2381,6 +2432,75 @@
       renderInspector(id);
     };
 
+    function renderInspectedWebHistory(s) {
+      const history = Array.isArray(s.webVisitHistory) ? s.webVisitHistory : [];
+      const awayEvents = history.filter(e => e.kind === "away" || e.kind === "outside");
+      const openAway = s.openAwayEvent;
+      const total = Number(s.blockAwayTotalMs || 0) + (openAway ? Date.now() - openAway.startAt : 0);
+      $("insAwayTotal").textContent = `Total: ${elapsedLabel(total)}${openAway ? " · currently away" : ""}`;
+      const entries = [...history];
+      if (s.openVisitEvent) entries.push({ ...s.openVisitEvent, live: true });
+      if (openAway) entries.push({ ...openAway, live: true });
+      $("insWebHistoryList").innerHTML = entries.length ? entries.slice().reverse().map(e => `
+        <div class="hour-card" style="margin-bottom:7px;">
+          <strong>${e.kind === "visit" ? "Visited external page" : e.kind === "outside" ? "Outside browser / another app" : "Left tracking page"}</strong>
+          <div style="font-size:.8rem;word-break:break-all;">${escHtml(e.page || "—")}</div>
+          <small>${new Date(e.startAt).toLocaleTimeString()} – ${e.endAt ? new Date(e.endAt).toLocaleTimeString() : "Now"} · ${elapsedLabel(e.endAt ? e.durationMs : Date.now() - e.startAt)}${e.live ? " · live" : ""}</small>
+        </div>`).join("") : `<p class="hint">No departures or external visits recorded in this block.</p>`;
+    }
+    $("insStudentWebTab").addEventListener("click", () => {
+      const panel = $("insWebHistoryPanel");
+      panel.classList.toggle("hidden");
+      $("insStudentWebTab").setAttribute("aria-expanded", String(!panel.classList.contains("hidden")));
+    });
+
+    function renderProfStudentAnalysis() {
+      const filter = $("profStudentFilter");
+      const selected = filter.value;
+      const students = Object.entries(seatsData).filter(([,v]) => v && v.studentName)
+        .sort((a,b) => a[1].studentName.localeCompare(b[1].studentName));
+      filter.innerHTML = `<option value="">Select a student…</option>` + students.map(([id,v]) =>
+        `<option value="${escHtml(id)}">${escHtml(v.studentName)} · Seat ${escHtml(id)}</option>`).join("");
+      if (students.some(([id]) => id === selected)) filter.value = selected;
+      else if (students.length === 1) filter.value = students[0][0];
+      const id = filter.value;
+      const s = seatsData[id];
+      if (!s) {
+        $("profStudentSummary").innerHTML = `<p class="hint">No student selected. Students appear here when they join the classroom.</p>`;
+        $("profStudentCharts").style.display = "none";
+        $("profStudentWebHistory").innerHTML = `<tr><td colspan="5">Select a student.</td></tr>`;
+        return;
+      }
+      $("profStudentCharts").style.display = "grid";
+      const awayMs = Number(s.blockAwayTotalMs || 0) + (s.openAwayEvent ? Date.now() - s.openAwayEvent.startAt : 0);
+      const visits = Array.isArray(s.webVisitHistory) ? s.webVisitHistory : [];
+      const logs = personalLogs.filter(l => l.studentName === s.studentName || l.seatId === id);
+      $("profStudentSummary").innerHTML = `
+        <div class="metrics-strip">
+          <div class="metric-box surface"><div class="label">Current state</div><div class="value" style="font-size:1.15rem;">${escHtml(s.state || "—")}</div><div class="sub">Seat ${escHtml(id)}</div></div>
+          <div class="metric-box surface"><div class="label">Fatigue</div><div class="value">${Number(s.fatigue || 0)}%</div><div class="sub">Latest estimate</div></div>
+          <div class="metric-box surface"><div class="label">Attention span</div><div class="value">${fmtSpan(Number(s.spanSec || 0))}</div><div class="sub">Current streak</div></div>
+          <div class="metric-box surface"><div class="label">Time away this block</div><div class="value">${elapsedLabel(awayMs)}</div><div class="sub">${s.openAwayEvent ? "Away now · live" : "Accumulated away time"}</div></div>
+        </div>
+        <p class="hint">Course: ${escHtml(s.topic || "—")} · Active tab: ${escHtml(s.activeTab || "—")} · Current page: ${escHtml(s.webTab || "—")}</p>`;
+      const labels = logs.length ? logs.slice(-12).map((l,i) => l.hour || `#${i+1}`) : ["Current"];
+      const fatigue = logs.length ? logs.slice(-12).map(l => Number(l.fatigue || 0)) : [Number(s.fatigue || 0)];
+      const blinks = logs.length ? logs.slice(-12).map(l => Number(l.blink || 0)) : [Number(s.blink || 0)];
+      const spans = logs.length ? logs.slice(-12).map(l => Number(l.spanSec || 0)) : [Number(s.spanSec || 0)];
+      mkChart("profStudentFatigueChart", { type:"line", data:{ labels, datasets:[{label:"Fatigue %",data:fatigue,borderColor:"#dc2626",tension:.25},{label:"Attention %",data:fatigue.map(v=>100-v),borderColor:"#16a34a",tension:.25}] }, options:{scales:{y:{min:0,max:100}}} });
+      mkChart("profStudentBlinkChart", { type:"bar", data:{ labels, datasets:[{label:"Blinks/sec",data:blinks,backgroundColor:"#2563eb"},{label:"Attention span (sec)",data:spans,backgroundColor:"#16a34a"}] } });
+      const rows = [...visits];
+      if (s.openVisitEvent) rows.push({...s.openVisitEvent, live:true});
+      if (s.openAwayEvent) rows.push({...s.openAwayEvent, live:true});
+      $("profStudentWebHistory").innerHTML = rows.length ? rows.slice().reverse().map(e => `<tr>
+        <td>${e.kind === "visit" ? "External page visit" : e.kind === "outside" ? "Outside browser" : "Left tracking page"}</td>
+        <td style="word-break:break-all;">${escHtml(e.page || "—")}</td>
+        <td>${new Date(e.startAt).toLocaleTimeString()}</td>
+        <td>${e.endAt ? new Date(e.endAt).toLocaleTimeString() : "Now · live"}</td>
+        <td>${elapsedLabel(e.endAt ? e.durationMs : Date.now()-e.startAt)}</td></tr>`).join("") : `<tr><td colspan="5">No web visits or departures have been recorded in this block.</td></tr>`;
+    }
+    $("profStudentFilter").addEventListener("change", renderProfStudentAnalysis);
+
     function renderInspector(id) {
       const s = seatsData[id];
       $("insSeatLabel").textContent = `Seat ${id}`;
@@ -2392,6 +2512,8 @@
       if (!s) {
         $("insStudentTab").textContent = "—";
         $("insStudentWebTab").textContent = "—";
+        $("insStudentWebTab").disabled = true;
+        $("insWebHistoryPanel").classList.add("hidden");
         $("insName").textContent = "Empty";
         $("insState").textContent = "—";
         $("insFatigue").textContent = "—";
@@ -2403,7 +2525,10 @@
       }
 
       $("insStudentTab").textContent = s.activeTab || "Live";
-      $("insStudentWebTab").innerHTML = webStatus(s).html;
+      const status = webStatus(s);
+      $("insStudentWebTab").textContent = status.short || (s.webState === "away" || s.webState === "outside" ? "Outside tracking page" : "On platform");
+      $("insStudentWebTab").disabled = false;
+      renderInspectedWebHistory(s);
 
       $("insName").textContent = s.studentName;
       $("insState").innerHTML = `<span class="pill" style="color:${STATE_CFG[s.state]?.color};">${s.state}</span>`;
@@ -2600,7 +2725,7 @@
         { seatId: "A3", studentName: "Carlos Ruiz", activeTab: "Schedule", webTab: `${base}#schedule`, state: "DISTRACTED", fatigue: 62, blink: 0.38, spanSec: 140, hour: "14:00" },
         { seatId: "B2", studentName: "Wei-Ting Wu", activeTab: "AI Review", webTab: `${base}#PVD_Stress_Guide.pdf`, state: "DROWSY", fatigue: 84, blink: 0.86, spanSec: 70, hour: "15:00" },
         { seatId: "C3", studentName: "Ericka", activeTab: "Live", webTab: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", webState: "external", webTitle: "YouTube – Music Video", webTabAt: Date.now() - 134000, tracker: true, state: "DISTRACTED", fatigue: 71, blink: 0.44, spanSec: 95, hour: "14:00" },
-        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: `${base}#history`, webState: "away", webTabAt: Date.now() - 48000, state: "DISTRACTED", fatigue: 69, blink: 0.41, spanSec: 105, hour: "14:00" },
+        { seatId: "C4", studentName: "Sofia", activeTab: "History", webTab: `${base}#history`, webState: "away", webTabAt: Date.now() - 48000, blockAwayTotalMs: 92000, webVisitHistory: [{kind:"away",page:"Left tracking page",startAt:Date.now()-180000,endAt:Date.now()-92000,durationMs:88000},{kind:"visit",page:"https://www.wikipedia.org/",title:"Wikipedia",startAt:Date.now()-60000,endAt:Date.now()-42000,durationMs:18000}], state: "DISTRACTED", fatigue: 69, blink: 0.41, spanSec: 105, hour: "14:00" },
         { seatId: "B4", studentName: "Hannah Park", activeTab: "Live", webTab: `${base}#live`, state: "ABSENT", fatigue: 95, blink: 0.0, spanSec: 0, hour: "15:00" }
       ];
       sample.forEach(s => writeSeat(s.seatId, { ...s, hourBlock: c.time, courseIdx: currentUser.courseIdx, topic: c.name, snapshot: "", updatedAt: Date.now() }));

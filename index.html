@@ -421,6 +421,10 @@
     .pulse-note { font-size: .74rem; color: var(--text-dim); }
 
     .chart-box { position: relative; height: 220px; }
+    .chart-box.wide { height: 280px; }
+    .chart-scroll { height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .chart-inner { position: relative; height: calc(100% - 14px); min-width: 100%; }
+    .scroll-hint { font-size: .72rem; color: var(--text-faint); margin: -2px 0 4px; text-align: right; }
     .hint { font-size: .8rem; color: var(--text-dim); margin-bottom: 10px; }
     .interp { display:flex; gap:6px; align-items:flex-start; margin-top:10px; padding:8px 10px; border-radius:6px; background:color-mix(in srgb,var(--accent-slate) 9%,var(--bg-surface)); font-size:.8rem; line-height:1.4; }
     .interp .ic { margin:2px 0 0; color:var(--accent-slate); }
@@ -1151,13 +1155,6 @@
       DISTRACTED: { color: "#eab308", pulse: "rgba(234,179,8,.25)",   led: "LED2 · Yellow (GPIO 17)", note: "Distracted · Gaze off-task" },
       ABSENT:     { color: "#dc2626", pulse: "rgba(220,38,38,.22)",   led: "LED4 · Red (GPIO 16)",    note: "Absent · Away from seat" }
     };
-
-    const DEFAULT_PAIR_HISTORY = [
-      { pair: "Ericka + Sofia", context: "Back / End of Row (C3 & C4)", distractionRate: 78, avgSpanSec: 95, courseIdx: 8, note: "High chat/gaze distraction when seated together at the end of Row C." },
-      { pair: "Ericka + Sofia", context: "Front Row (A1 & A2)", distractionRate: 19, avgSpanSec: 540, courseIdx: 0, note: "Stay focused near the front board with minimal distraction." },
-      { pair: "Carlos + Diego", context: "Together Row B (B2 & B3)", distractionRate: 64, avgSpanSec: 165, courseIdx: 5, note: "Moderate distraction when paired side-by-side in afternoon sessions." },
-      { pair: "Maya + Hannah", context: "Front / Split Seats (A3 & B4)", distractionRate: 21, avgSpanSec: 490, courseIdx: 6, note: "Consistent sustained attention span across morning & afternoon blocks." }
-    ];
 
     const IC = {
       live:'<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
@@ -2345,7 +2342,13 @@
     // ==================== STUDENT GRAPHS ====================
     function renderStudentAiReview() {
       const logs = [...personalLogs].reverse();
-      const labels = logs.map((l, idx) => `${l.hour} #${idx + 1}`);
+      // two-line labels (time over sample number) so every point stays readable
+      const labels = logs.map((l, idx) => [l.hour, `#${idx + 1}`]);
+      const wideScales = (yExtra = {}) => ({
+        x: { ticks: { autoSkip: false, maxRotation: 0, minRotation: 0, padding: 6 }, grid: { display: false } },
+        y: { min: 0, ...yExtra }
+      });
+      ["stuBlinkChart", "stuSpanChart", "stuTimeChart"].forEach(id => wideChartBox(id, logs.length, 80));
 
       mkChart("stuBlinkChart", {
         type: "line",
@@ -2357,10 +2360,11 @@
             borderColor: "#2563eb",
             backgroundColor: "rgba(37,99,235,.16)",
             fill: true,
-            tension: .35
+            tension: .35,
+            pointRadius: 4
           }]
         },
-        options: { scales: { y: { min: 0 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "/s" } } }
+        options: { scales: wideScales(), plugins: { legend: { display: false }, valueLabels: { suffix: "/s" } } }
       });
 
       mkChart("stuSpanChart", {
@@ -2373,7 +2377,7 @@
             backgroundColor: logs.map(l => STATE_CFG[l.state]?.color || "#16a34a")
           }]
         },
-        options: { scales: { y: { min: 0 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "s" } } }
+        options: { scales: wideScales(), plugins: { legend: { display: false }, valueLabels: { suffix: "s" } } }
       });
 
       mkChart("stuTimeChart", {
@@ -2387,10 +2391,11 @@
             backgroundColor: "rgba(3,116,181,.15)",
             fill: true,
             tension: .35,
+            pointRadius: 4,
             pointBackgroundColor: logs.map(l => STATE_CFG[l.state]?.color || "#16a34a")
           }]
         },
-        options: { scales: { y: { min: 0, max: 100 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "%" } } }
+        options: { scales: wideScales({ max: 100 }), plugins: { legend: { display: false }, valueLabels: { suffix: "%" } } }
       });
 
       const cnt = {};
@@ -3110,16 +3115,7 @@
       const distracted = active.filter(s => s.state === "DISTRACTED");
       const absent = active.filter(s => s.state === "ABSENT");
 
-      const ericka = active.find(s => /ericka/i.test(s.studentName));
-      const sofia = active.find(s => /sofia/i.test(s.studentName));
-      let pairAlert = "";
-      if (ericka && sofia) {
-        const sameRow = ericka.seatId[0] === sofia.seatId[0];
-        const backOrEnd = "BC".includes(ericka.seatId[0]) || "BC".includes(sofia.seatId[0]) || "14".includes(ericka.seatId.slice(1)) || "14".includes(sofia.seatId.slice(1));
-        if (sameRow && backOrEnd && (ericka.state === "DISTRACTED" || sofia.state === "DISTRACTED")) {
-          pairAlert = ` Pair alert: Ericka (${ericka.seatId}) and Sofia (${sofia.seatId}) show distraction together in an outer/back seat—moving them toward the front or separating them typically reduces distraction.`;
-        }
-      }
+      const pairAlert = livePairAlert(active);
 
       if (drowsy.length >= Math.max(2, Math.ceil(total * 0.35))) {
         banner.style.setProperty("--notif-color", "var(--st-drowsy)");
@@ -3581,34 +3577,135 @@
     }
 
     function studentAndPairInsights(courseFilterVal = "all") {
-      const active = Object.values(seatsData).filter(Boolean);
-      const ericka = active.find(s => /ericka/i.test(s.studentName));
-      const sofia = active.find(s => /sofia/i.test(s.studentName));
-      const togetherNow = ericka && sofia && ericka.seatId[0] === sofia.seatId[0] && Math.abs(Number(ericka.seatId.slice(1)) - Number(sofia.seatId.slice(1))) === 1;
+      const { live, pairs, students } = computePairData(courseFilterVal);
       const scopeLabel = courseFilterVal === "all" ? "across all courses" : `in ${classes[Number(courseFilterVal)]?.name}`;
+      const out = [];
 
-      return [
-        {
-          i: "users",
-          k: "var(--st-distracted)",
-          t: `Ericka & Sofia · Back/End of Row vs. Front Row (${courseFilterVal === "all" ? "General" : "Class Scope"})`,
-          b: togetherNow
-            ? `Currently seated adjacent at ${ericka.seatId} & ${sofia.seatId} (${ericka.state} / ${sofia.state}). Historical observations ${scopeLabel} show Ericka and Sofia get distracted together at the end/back of a row (78% distraction rate, ~95s span), whereas sitting near the front keeps them focused (19% distraction rate, ~540s span).`
-            : `Pattern ${scopeLabel}: Ericka and Sofia get distracted together when seated side-by-side at the end of a row (78% distraction), but stay focused when seated toward the front (19% distraction).`
-        },
-        {
-          i: "grid",
-          k: "var(--st-focused)",
-          t: "Student Behavior Beyond Seat Position",
-          b: "Analyzing who sits next to whom reveals peer-distraction dynamics that row/column averages alone miss—assigning strategic seats or rotating pairs improves sustained attention span."
-        },
-        {
-          i: "target",
-          k: "var(--st-drowsy)",
-          t: "Ocular Blinking & Attention Span Intervention",
-          b: "Students with elevated blink rates and short attention spans (<120s) benefit from short active prompts rather than passive slides."
+      if (!live.length) {
+        out.push({ i: "users", k: "var(--accent-slate)", t: "Student & pair analysis", b: `No students are seated ${scopeLabel} yet. Run a classroom simulation or have students log in and this analysis will be built from their real samples.` });
+        return out;
+      }
+
+      if (pairs.length) {
+        const t = pairs[0], calm = pairs[pairs.length - 1];
+        out.push({
+          i: "users", k: t.rate >= 40 ? "var(--st-distracted)" : "var(--st-focused)",
+          t: `${shortName(t.a.studentName)} & ${shortName(t.b.studentName)} · highest pair distraction (${t.a.seatId}–${t.b.seatId})`,
+          b: `Seated side by side in the ${seatArea(t.a.seatId)} area, they were off-focus at the same time in ${t.co}% of ${t.shared} shared sessions (avg distraction ${t.rate}%, avg attention span ${fmtSpan(t.span)}) ${scopeLabel}. ${t.rate >= 40 ? "Consider separating them or moving one toward Rows A–B." : "Not a strong peer-distraction pattern yet."}`
+        });
+        if (pairs.length > 1 && calm !== t) {
+          out.push({
+            i: "target", k: "var(--st-focused)",
+            t: `${shortName(calm.a.studentName)} & ${shortName(calm.b.studentName)} · most stable pair (${calm.a.seatId}–${calm.b.seatId})`,
+            b: `Only ${calm.co}% simultaneous distraction across ${calm.shared} shared sessions (avg distraction ${calm.rate}%, span ${fmtSpan(calm.span)}).`
+          });
         }
-      ];
+      } else {
+        out.push({ i: "users", k: "var(--accent-slate)", t: "No adjacent pairs with shared history", b: `Students are seated, but no two share neighbouring seats with overlapping sessions ${scopeLabel}. Seat students next to each other to compare pair behaviour.` });
+      }
+
+      const front = students.filter(x => "AB".includes(x.s.seatId[0])), back = students.filter(x => !"AB".includes(x.s.seatId[0]));
+      if (front.length && back.length) {
+        const f = avg(front.map(x => x.rate)), b = avg(back.map(x => x.rate));
+        out.push({ i: "grid", k: "var(--st-drowsy)", t: "Seat position vs. distraction", b: `Front rows (A–B) average ${f}% distraction (${front.length} students) vs. ${b}% in the back rows C–E (${back.length} students) ${scopeLabel}. ${b > f ? "Back-row students are more likely to drift—place the students who struggle most closer to the board." : "Seat position is not driving distraction right now."}` });
+      }
+
+      if (students.length) {
+        const top = students[0];
+        out.push({ i: "alert", k: "var(--st-absent)", t: `Most distraction-prone student: ${shortName(top.s.studentName)} (${top.s.seatId})`, b: `${top.rate}% of ${top.n} sampled sessions off-focus, avg attention span ${fmtSpan(top.span)}.` });
+      }
+
+      const shortSpan = live.filter(s => s.state !== "ABSENT" && Number(s.spanSec) > 0 && Number(s.spanSec) < 120);
+      out.push({
+        i: "target", k: "var(--st-drowsy)", t: "Ocular blinking & attention span intervention",
+        b: shortSpan.length
+          ? `${shortSpan.map(s => `${shortName(s.studentName)} (${fmtSpan(Number(s.spanSec))})`).slice(0, 6).join(", ")}${shortSpan.length > 6 ? ` +${shortSpan.length - 6} more` : ""} currently have attention spans under 2 minutes—short active prompts work better than passive slides.`
+          : "No connected student currently has an attention span under 2 minutes."
+      });
+      return out;
+    }
+
+    // ==================== WIDE / SCROLLABLE X-AXIS HELPER ====================
+    function wideChartBox(id, n, pxPerPoint = 80) {
+      const cv = $(id); if (!cv) return;
+      let inner = cv.parentElement;
+      if (!inner.classList.contains("chart-inner")) {
+        const box = cv.parentElement; box.classList.add("wide");
+        const scroll = document.createElement("div"); scroll.className = "chart-scroll";
+        inner = document.createElement("div"); inner.className = "chart-inner";
+        box.insertBefore(scroll, cv); scroll.appendChild(inner); inner.appendChild(cv);
+        const hint = document.createElement("div"); hint.className = "scroll-hint"; hint.textContent = "Scroll sideways to see all samples →";
+        box.parentElement.insertBefore(hint, box);
+      }
+      inner.style.width = `max(100%, ${Math.max(1, n) * pxPerPoint}px)`;
+      const sc = inner.parentElement;
+      requestAnimationFrame(() => { sc.scrollLeft = sc.scrollWidth; });
+    }
+
+    // ==================== STUDENT & PAIR DISTRACTION (DATA-DRIVEN) ====================
+    const OFF_FOCUS = new Set(["DISTRACTED", "DROWSY"]);
+    function shortName(n) {
+      const t = String(n || "").trim().split(/\s+/).filter(Boolean);
+      return t.length >= 4 ? `${t[0]} ${t[t.length - 2]}` : t.length === 3 ? `${t[0]} ${t[1]}` : t.join(" ");
+    }
+    function sampleRowsFor(seat, scopeVal) {
+      const mat = seat.matricula || STUDENT_ROSTER.find(r => r.name === seat.studentName)?.matricula;
+      const inScope = x => scopeVal === "all" || Number(x.courseIdx) === Number(scopeVal);
+      let rows = ((mat && simulatedStudentHistory[mat]) || [])
+        .filter(x => x.state !== "ABSENT" && inScope(x))
+        .map(x => ({ key: x.date, state: x.state, span: Number(x.spanSec || 0) }));
+      if (!rows.length) {
+        rows = personalLogs
+          .filter(l => l.state !== "ABSENT" && inScope(l) && ((mat && l.matricula === mat) || l.studentName === seat.studentName))
+          .map(l => ({ key: `${new Date(l.timestamp || 0).toISOString().slice(0, 10)}|${l.hour}`, state: l.state, span: Number(l.spanSec || 0) }));
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      if (seat.state && seat.state !== "ABSENT" && (!rows.length || !rows.some(r => r.key.startsWith(today)))) {
+        rows.push({ key: "live", state: seat.state, span: Number(seat.spanSec || 0) });
+      }
+      return rows;
+    }
+    const offRate = rows => rows.length ? Math.round(100 * rows.filter(r => OFF_FOCUS.has(r.state)).length / rows.length) : 0;
+    function pairStats(a, b, scopeVal) {
+      const ra = sampleRowsFor(a, scopeVal), rb = new Map(sampleRowsFor(b, scopeVal).map(r => [r.key, r]));
+      const shared = ra.filter(r => rb.has(r.key)).map(r => [r, rb.get(r.key)]);
+      if (!shared.length) return null;
+      const offTotal = shared.reduce((n, [x, y]) => n + (OFF_FOCUS.has(x.state) ? 1 : 0) + (OFF_FOCUS.has(y.state) ? 1 : 0), 0);
+      const both = shared.filter(([x, y]) => OFF_FOCUS.has(x.state) && OFF_FOCUS.has(y.state)).length;
+      return {
+        shared: shared.length,
+        rate: Math.round(100 * offTotal / (2 * shared.length)),
+        co: Math.round(100 * both / shared.length),
+        span: avg(shared.flatMap(([x, y]) => [x.span, y.span]))
+      };
+    }
+    function computePairData(scopeVal = "all") {
+      const live = Object.values(seatsData).filter(s => s && s.seatId && s.studentName && (scopeVal === "all" || Number(s.courseIdx) === Number(scopeVal)));
+      const bySeat = Object.fromEntries(live.map(s => [s.seatId, s]));
+      const pairs = [];
+      live.forEach(a => {
+        const b = bySeat[a.seatId[0] + (Number(a.seatId.slice(1)) + 1)];
+        if (!b) return;
+        const st = pairStats(a, b, scopeVal);
+        if (st) pairs.push({ a, b, ...st });
+      });
+      pairs.sort((x, y) => y.co - x.co || y.rate - x.rate);
+      const students = live.map(s => {
+        const rows = sampleRowsFor(s, scopeVal);
+        return { s, rate: offRate(rows), span: avg(rows.map(r => r.span)), n: rows.length };
+      }).filter(x => x.n).sort((x, y) => y.rate - x.rate);
+      return { live, pairs, students };
+    }
+    const seatArea = id => ("AB".includes(id[0]) ? "front" : "back") + (("16".includes(id.slice(1))) ? " edge" : "");
+    function livePairAlert(active) {
+      const bySeat = Object.fromEntries(active.map(s => [s.seatId, s]));
+      for (const a of active) {
+        const b = bySeat[a.seatId[0] + (Number(a.seatId.slice(1)) + 1)];
+        if (b && a.state === "DISTRACTED" && b.state === "DISTRACTED") {
+          return ` Pair alert: ${shortName(a.studentName)} (${a.seatId}) and ${shortName(b.studentName)} (${b.seatId}) are both distracted side by side—separating them or moving one toward the front usually helps.`;
+        }
+      }
+      return "";
     }
 
     function renderProfCharts() {
@@ -3692,20 +3789,26 @@
         options: { plugins: { valueLabels: { suffix: "" } } }
       });
 
-      const pairList = isGeneral
-        ? DEFAULT_PAIR_HISTORY
-        : DEFAULT_PAIR_HISTORY.filter(p => p.courseIdx === Number(scopeVal) || p.pair.includes("Ericka"));
+      const pd = computePairData(scopeVal);
+      const topPairs = pd.pairs.slice(0, 6);
+      const pairedIds = new Set(topPairs.flatMap(p => [p.a.seatId, p.b.seatId]));
+      const solo = pd.students.filter(x => !pairedIds.has(x.s.seatId)).slice(0, 4);
+      const rows = [
+        ...topPairs.map(p => ({ label: `${shortName(p.a.studentName)} + ${shortName(p.b.studentName)} (${p.a.seatId}·${p.b.seatId})`, rate: p.rate, co: p.co })),
+        ...solo.map(x => ({ label: `${shortName(x.s.studentName)} (${x.s.seatId}) · solo`, rate: x.rate, co: null }))
+      ];
+      const pairBox = $("profPairChart").parentElement;
+      pairBox.style.height = Math.max(220, rows.length * 44 + 60) + "px";
       mkChart("profPairChart", {
         type: "bar",
         data: {
-          labels: pairList.map(p => `${p.pair} (${p.context.split(" (")[0]})`),
-          datasets: [{
-            label: "Distraction Rate %",
-            data: pairList.map(p => p.distractionRate),
-            backgroundColor: pairList.map(p => p.distractionRate >= 50 ? "#eab308" : "#16a34a")
-          }]
+          labels: rows.map(r => r.label),
+          datasets: [
+            { label: "Avg distraction rate %", data: rows.map(r => r.rate), backgroundColor: rows.map(r => r.rate >= 50 ? "#dc2626" : r.rate >= 30 ? "#eab308" : "#16a34a") },
+            { label: "Distracted at the same time %", data: rows.map(r => r.co), backgroundColor: "#bf32a4" }
+          ]
         },
-        options: { indexAxis: "y", scales: { x: { min: 0, max: 100 } }, plugins: { legend: { display: false }, valueLabels: { suffix: "%" } } }
+        options: { indexAxis: "y", scales: { x: { min: 0, max: 100 } }, plugins: { legend: { display: true, labels: { boxWidth: 12 } }, valueLabels: { suffix: "%" } } }
       });
 
       const { m, st, live } = seatStats(scopeVal), z = zoneAvgs(scopeVal);
@@ -3740,7 +3843,11 @@
         ? "Afternoon technical courses show higher fatigue; pair dense explanations with interactive checkpoints."
         : "Compares individual hour topics inside this class so you can pinpoint which lecture segment loses focus.");
       interp("profBlinkSpanInterp", "As average blinks/sec rises into drowsiness levels, average attention span drops sharply.");
-      interp("profPairInterp", "Ericka + Sofia show 78% distraction together at the back/end of a row vs. 19% near the front.");
+      interp("profPairInterp", !pd.live.length
+        ? "No students are seated for this scope yet. Run a classroom simulation or have students log in to populate this chart."
+        : pd.pairs.length
+          ? `Highest pair risk: ${shortName(pd.pairs[0].a.studentName)} + ${shortName(pd.pairs[0].b.studentName)} (${pd.pairs[0].a.seatId}·${pd.pairs[0].b.seatId}) were distracted at the same time in ${pd.pairs[0].co}% of ${pd.pairs[0].shared} shared sessions. Solo bars show students with no seated neighbour.`
+          : "No neighbouring seats with shared history yet; showing individual students ranked by distraction rate.");
       interp("profStateInterp", "Green = Focused, Blue = Drowsy, Yellow = Distracted, Red = Absent.");
       interp("profZoneInterp", `Front Row A averages ${z.A}% vs. Row C at ${z.C}%.`);
       interp("profHeatInterp", "Red indicates higher fatigue; green indicates lower fatigue.");
